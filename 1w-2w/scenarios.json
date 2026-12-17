@@ -27,11 +27,7 @@
     "sim_end_s": 30.0
   },
   "groups": {
-    "w1": ["dominating", "competing", "degrade"],
-    "noloss": ["dominating_noloss", "competing_noloss", "degrade_noloss"],
-    "symmetry": ["symmetric_fast", "symmetric_slow"],
-    "size": ["dominating_small", "dominating_20mb", "competing_20mb", "degrade_20mb"],
-    "newreno": ["dominating_newreno", "competing_newreno", "degrade_newreno"]
+    "w1": ["dominating", "competing", "degrade"]
   },
   "scenarios": {
     "dominating": {
@@ -50,23 +46,6 @@
       "program": "wns3-mpquic-two-path-flip",
       "paths": ["0", "1"],
       "event": {"t_s": 5.0, "what": "P0<->P1 settings swap", "paths_after": ["1", "0"]}
-    },
-
-    "dominating_noloss": {"base": "dominating", "desc": "dominating without random loss", "params": {"LossRate": 0.0}},
-    "competing_noloss":  {"base": "competing",  "desc": "competing without random loss",  "params": {"LossRate": 0.0}},
-    "degrade_noloss":    {"base": "degrade",    "desc": "degrade without random loss",    "params": {"LossRate": 0.0}},
-
-
-    "symmetric_fast": {"desc": "both paths Setting 1", "paths": ["1", "1"]},
-    "symmetric_slow": {"desc": "both paths Setting 0", "paths": ["0", "0"]},
-
-    "dominating_small": {"base": "dominating", "desc": "dominating, 0.5 MB transfer", "params": {"Size": 524280}},
-    "dominating_20mb":  {"base": "dominating", "desc": "dominating, 20 MB transfer (must finish before sim end 30 s)", "params": {"Size": 20971200}},
-    "competing_20mb":   {"base": "competing",  "desc": "competing, 20 MB transfer",  "params": {"Size": 20971200}},
-    "degrade_20mb":     {"base": "degrade",    "desc": "degrade, 20 MB transfer",    "params": {"Size": 20971200}},
-
-    "dominating_newreno": {"base": "dominating", "desc": "dominating with NewReno instead of OLIA", "params": {"CcType": 0}},
-    "competing_newreno":  {"base": "competing",  "desc": "competing with NewReno instead of OLIA",  "params": {"CcType": 0}},
-    "degrade_newreno":    {"base": "degrade",    "desc": "degrade with NewReno instead of OLIA",    "params": {"CcType": 0}}
+    }
   }
 }

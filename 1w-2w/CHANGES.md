@@ -415,7 +415,7 @@
 | 파일 | 메모 |
 |---|---|
 | `run_sweep.py` | 이 폴더가 저장소 안(`<repo>/1w-2w`)에 있으면 그 저장소를 씀. 스케줄러 번호를 헤더에서 읽을 때 `= 20` 같은 지정값도 처리 |
-| `scenarios.json` | w1·noloss·symmetry·size·newreno 그룹 |
+| `scenarios.json` | 그룹 w1 (dominating·competing·degrade)만 |
 | `analyze.py`, `paper_figs.py`, `verify_scenarios.py`, `reference.csv` | 요약표·논문 형식 그림, 원저자 스크립트 대조 |
 | `stats.py` | 기준선 복사본은 `1w-2w/baseline/` |
 | `summary.py` | 요약표·그림 |
