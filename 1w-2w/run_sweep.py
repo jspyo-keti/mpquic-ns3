@@ -7,7 +7,7 @@ programs write fixed-name files (./scheduler<N>-rx.txt) into the current directo
 
 Examples
   python3 run_sweep.py --group w1 --seeds 1-10                      # week 1
-  python3 run_sweep.py --group w1 --seeds 1-3 --tag w1              # quick check (setup.sh)
+  python3 run_sweep.py --group w1 --seeds 1-3 --tag setup-check     # quick check (setup.sh)
   python3 run_sweep.py --scenarios dominating degrade --schedulers MinRTT ECF --seeds 1,2,5
   python3 run_sweep.py --list                                       # show scenarios/schedulers
   python3 run_sweep.py --group w1 --seeds 1-10 --dry-run            # print commands only

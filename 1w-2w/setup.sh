@@ -93,9 +93,9 @@ python3 "$WS/run_sweep.py" --list
 
 if [ "$SKIP_CHECK" = 0 ]; then
   log "5. quick check: 3 scenarios x 7 schedulers x seeds $CHECK_SEEDS"
-  OUT="$WS/results/w1/$(date +%F_%H%M%S)"
+  OUT="$WS/results/setup-check/$(date +%F_%H%M%S)"
   set +e
-  python3 "$WS/run_sweep.py" --group w1 --schedulers all --seeds "$CHECK_SEEDS" --tag w1 --out "$OUT"
+  python3 "$WS/run_sweep.py" --group w1 --schedulers all --seeds "$CHECK_SEEDS" --tag setup-check --out "$OUT"
   rc=$?
   set -e
   python3 "$WS/analyze.py" "$OUT" --out "$OUT/summary.csv" --no-figs
