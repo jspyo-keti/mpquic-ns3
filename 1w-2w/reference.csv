@@ -1,0 +1,27 @@
+# reference.csv - reference values that analyze.py compares against (one row per value).
+# Fill in the provided reference values; rows with an empty value are ignored.
+# metric: any column of the summary CSV, e.g. completion_s_median, completion_s_mean, goodput_mbps_mean, p0_share_mean
+# tolerance: relative, e.g. 0.2 = +-20 % (empty -> analyze.py --tol, default 0.2)
+# The WNS3 2023 paper gives no numeric table for these runs (only box plots in Fig. 9a/10a), so nothing is pre-filled.
+scenario,scheduler,metric,value,tolerance,source
+dominating,RR,completion_s_median,,,
+dominating,MinRTT,completion_s_median,,,
+dominating,BLEST,completion_s_median,,,
+dominating,ECF,completion_s_median,,,
+dominating,Peekaboo,completion_s_median,,,
+dominating,EAT,completion_s_median,,,
+dominating,MinRTT-multi,completion_s_median,,,
+competing,RR,completion_s_median,,,
+competing,MinRTT,completion_s_median,,,
+competing,BLEST,completion_s_median,,,
+competing,ECF,completion_s_median,,,
+competing,Peekaboo,completion_s_median,,,
+competing,EAT,completion_s_median,,,
+competing,MinRTT-multi,completion_s_median,,,
+degrade,RR,completion_s_median,,,
+degrade,MinRTT,completion_s_median,,,
+degrade,BLEST,completion_s_median,,,
+degrade,ECF,completion_s_median,,,
+degrade,Peekaboo,completion_s_median,,,
+degrade,EAT,completion_s_median,,,
+degrade,MinRTT-multi,completion_s_median,,,

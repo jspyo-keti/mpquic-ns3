@@ -1,0 +1,22 @@
+# mpquic-handover workspace (fork jspyo-keti/mpquic-ns3) - compose project "mpquic-ho"
+#   cd <workspace root> && docker compose up -d
+# Working tree (host-visible, bind-mounted, survives container recreation):
+#   ./workspace/mpquic   clone of the fork (branch w1-w2, later feat/w3-w4-handover); build with 1w-2w/setup.sh
+# Uses the toolchain image mpquic-ns3:1.2 (build it from docker/Dockerfile if it does not exist yet).
+name: mpquic-ho
+
+services:
+  mpquic-ho:
+    image: mpquic-ns3:1.2
+    container_name: mpquic-ho
+    hostname: mpquic-ho
+    restart: unless-stopped
+    tty: true
+    stdin_open: true
+    working_dir: /workspace
+    environment:
+      - MPQUIC_HOME=/workspace/mpquic
+    volumes:
+      - ./workspace:/workspace
+    init: true                           # tini as PID 1: reaps orphaned/defunct processes
+    command: ["sleep", "infinity"]

@@ -1,0 +1,72 @@
+{
+  "_comment": [
+    "Scenario presets for run_sweep.py.",
+    "A scenario picks one path setting per path: \"paths\": [<P0 setting>, <P1 setting>].",
+    "Settings 0-3 are Table 1 of the paper (WNS3 2023) with the exact values of the authors' scripts",
+    "(exp-wns3-two-path-scheduler*.sh). Table 1 rounds them: it prints 5-5.5 Mbps / 50-55 ms, the scripts use",
+    "5-5.75 Mbps / 50-54 ms. Table 1 prints loss 0-0.08% / 0-0.01%; the scripts use LossRate 8e-6",
+    "(settings 0,1) / 1e-6 (settings 2,3), which is \"loss\" below.",
+    "rate = [min, max] Mbps, delay = [min, max] ms one-way; a uniform value is re-drawn every 0.1 s.",
+    "The program has one LossRate for both paths: taken from the settings when they agree, otherwise the",
+    "scenario must set params.LossRate. Anything in \"params\" overrides what the settings produce.",
+    "degrade uses the authors' flip program: at t=5 s the two paths SWAP settings (P0: 0->1, P1: 1->0)."
+  ],
+  "settings": {
+    "0": {"desc": "Table 1 Setting 0: slow, high delay", "rate": [5.0, 5.75],  "delay": [50.0, 54.0],  "loss": 0.000008},
+    "1": {"desc": "Table 1 Setting 1: fast, low delay",  "rate": [10.0, 11.5], "delay": [10.0, 10.8],  "loss": 0.000008},
+    "2": {"desc": "Table 1 Setting 2: slow, low delay",  "rate": [5.0, 5.75],  "delay": [10.0, 10.8],  "loss": 0.000001},
+    "3": {"desc": "Table 1 Setting 3: fast, high delay", "rate": [10.0, 11.5], "delay": [50.0, 54.0],  "loss": 0.000001}
+  },
+  "defaults": {
+    "program": "wns3-mpquic-two-path",
+    "Size": 5242800,
+    "BLambda": 200,
+    "BVar": 0,
+    "CcType": 1,
+    "start_time_s": 1.0,
+    "sim_end_s": 30.0
+  },
+  "groups": {
+    "w1": ["dominating", "competing", "degrade"],
+    "noloss": ["dominating_noloss", "competing_noloss", "degrade_noloss"],
+    "symmetry": ["symmetric_fast", "symmetric_slow"],
+    "size": ["dominating_small", "dominating_20mb", "competing_20mb", "degrade_20mb"],
+    "newreno": ["dominating_newreno", "competing_newreno", "degrade_newreno"]
+  },
+  "scenarios": {
+    "dominating": {
+      "desc": "P0=Setting 0, P1=Setting 1: P1 faster AND lower delay (paper stable scenario, Fig. 9/11)",
+      "source": "exp-wns3-two-path-scheduler.sh",
+      "paths": ["0", "1"]
+    },
+    "competing": {
+      "desc": "P0=Setting 2, P1=Setting 3: P0 low delay but slow, P1 fast but high delay (paper unstable scenario, Fig. 10/13)",
+      "source": "exp-wns3-two-path-scheduler-unstable.sh",
+      "paths": ["2", "3"]
+    },
+    "degrade": {
+      "desc": "P0=Setting 0, P1=Setting 1, swapped at t=5 s (P0->1, P1->0): the good path degrades (paper Fig. 12)",
+      "source": "exp-wns3-two-path-scheduler-flip.sh",
+      "program": "wns3-mpquic-two-path-flip",
+      "paths": ["0", "1"],
+      "event": {"t_s": 5.0, "what": "P0<->P1 settings swap", "paths_after": ["1", "0"]}
+    },
+
+    "dominating_noloss": {"base": "dominating", "desc": "dominating without random loss", "params": {"LossRate": 0.0}},
+    "competing_noloss":  {"base": "competing",  "desc": "competing without random loss",  "params": {"LossRate": 0.0}},
+    "degrade_noloss":    {"base": "degrade",    "desc": "degrade without random loss",    "params": {"LossRate": 0.0}},
+
+
+    "symmetric_fast": {"desc": "both paths Setting 1", "paths": ["1", "1"]},
+    "symmetric_slow": {"desc": "both paths Setting 0", "paths": ["0", "0"]},
+
+    "dominating_small": {"base": "dominating", "desc": "dominating, 0.5 MB transfer", "params": {"Size": 524280}},
+    "dominating_20mb":  {"base": "dominating", "desc": "dominating, 20 MB transfer (must finish before sim end 30 s)", "params": {"Size": 20971200}},
+    "competing_20mb":   {"base": "competing",  "desc": "competing, 20 MB transfer",  "params": {"Size": 20971200}},
+    "degrade_20mb":     {"base": "degrade",    "desc": "degrade, 20 MB transfer",    "params": {"Size": 20971200}},
+
+    "dominating_newreno": {"base": "dominating", "desc": "dominating with NewReno instead of OLIA", "params": {"CcType": 0}},
+    "competing_newreno":  {"base": "competing",  "desc": "competing with NewReno instead of OLIA",  "params": {"CcType": 0}},
+    "degrade_newreno":    {"base": "degrade",    "desc": "degrade with NewReno instead of OLIA",    "params": {"CcType": 0}}
+  }
+}
