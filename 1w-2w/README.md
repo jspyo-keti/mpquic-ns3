@@ -78,7 +78,6 @@ python3 summary.py $R                          # 한눈에 보는 요약표·그
 ├── analyze.py, paper_figs.py   요약표·논문 형식 그림
 ├── stats.py               같은 seed 짝 비교, 기준선 생성·비교
 ├── summary.py             요약표·그림
-├── verify_scenarios.py    scenarios.json과 원저자 스크립트 대조
 ├── reference.csv          참고값 (비어 있음)
 ├── docker/                Dockerfile, docker-compose.yml
 ├── baseline/              기준선 (기준선 실행 뒤 생성)
