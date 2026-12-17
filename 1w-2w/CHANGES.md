@@ -1,6 +1,6 @@
 # 1~2주차 코드 변경 기록: 무엇을, 왜 바꿨는가
 
-이 브랜치(`w1-w2`)는 원본 `ssjShirley/mpquic-ns3` 커밋 `99df419`(mpquic-1.2)에 **1~2주차 기준선에 필요한 변경만** 올린 것이다.
+이 브랜치(`feat/w1-w2`)는 원본 `ssjShirley/mpquic-ns3` 커밋 `99df419`(mpquic-1.2)에 **1~2주차 기준선에 필요한 변경만** 올린 것이다.
 2026-12-17에 이전 작업 워크스페이스(`Desktop/QUIC/mpquic/workspace`, 브랜치 `lab-sched`/`lab-3w`)에서 골라 옮겼다.
 1~2주차 기준선(기존 7종 스케줄러 × dominating·competing·degrade × seed 30)은 원본 실험 프로그램
 `scratch/wns3-mpquic-two-path.cc`, `wns3-mpquic-two-path-flip.cc`로 실행하므로, 바뀐 C++ 파일은 스케줄러와 소켓 두 곳뿐이다.
