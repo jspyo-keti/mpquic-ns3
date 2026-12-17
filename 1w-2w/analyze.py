@@ -4,7 +4,7 @@
 Usage
   python3 analyze.py results/w1/<timestamp>                      # -> w1.csv, w1_report.md, figs/, paper_figs/
   python3 analyze.py results/w1/<timestamp> --out w1.csv --ref reference.csv
-  python3 analyze.py results/*/setup-check results/*/w1 --out merged.csv   # several sweeps together
+  python3 analyze.py results/w1/<ts1> results/w2/<ts2> --out merged.csv    # several sweeps together
 
 Inputs : one or more result folders (containing runs.csv) or runs.csv files.
 Outputs: summary CSV (one row per scenario x scheduler), report.md, figs/*.png
