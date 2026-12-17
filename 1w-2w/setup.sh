@@ -59,7 +59,13 @@ if [ "$SKIP_BUILD" = 0 ]; then
   log "3. build (waf, all CPUs)"
   cd "$REPO"
   if [ "$RECONF" = 1 ] || [ ! -f build/c4che/_cache.py ]; then
-    ./waf configure --enable-examples --enable-tests
+    # on a Windows bind mount a freshly built configure test program can stay locked for a moment
+    # ("PermissionError: ... 'testprog'"); retry instead of failing the whole setup
+    for try in 1 2 3; do
+      ./waf configure --enable-examples --enable-tests && break
+      [ $try = 3 ] && { echo "waf configure failed 3 times"; exit 1; }
+      echo "waf configure failed (try $try), retrying in 5 s"; sleep 5
+    done
   fi
   ./waf build
   for p in wns3-mpquic-two-path wns3-mpquic-two-path-flip; do
