@@ -40,7 +40,9 @@ public:
       MIN_RTT,
       BLEST,
       ECF,
-      PEEKABOO
+      PEEKABOO,
+      EAT,              // 5: earliest (estimated) arrival time, N paths (lab)
+      MIN_RTT_MULTI     // 6: lowest RTT among paths with free cwnd, N paths (lab)
     } SchedulerType_t;
   
   /**
@@ -78,6 +80,12 @@ private:
   std::vector<double> MabDelay();
   std::vector<double> Blest();
   std::vector<double> Ecf();
+  std::vector<double> Eat();
+  std::vector<double> MinRttMulti();
+  double PathSrtt (uint8_t i);        //!< scheduler-side smoothed RTT [s] of active path i (0 = no sample yet)
+
+  std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt per path, kept by the scheduler
+  std::vector <double> m_schedLastSample;
 
   uint32_t m_rate;
   uint16_t m_lostPackets;

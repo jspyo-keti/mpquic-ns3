@@ -19,6 +19,7 @@
  */
 
 
+#include <cmath>
 #include "ns3/object.h"
 #include "ns3/log.h"
 #include "ns3/uinteger.h"
@@ -136,6 +137,14 @@ MpQuicScheduler::GetNextPathIdToUse()
 
     case PEEKABOO:
       tosend = Peekaboo();
+      break;
+
+    case EAT:
+      tosend = Eat();
+      break;
+
+    case MIN_RTT_MULTI:
+      tosend = MinRttMulti();
       break;
 
     default:
@@ -329,6 +338,204 @@ MpQuicScheduler::Ecf() //only allow two subflows
   }  
 
   tosend[m_lastUsedPathId] = 1.0;
+  return tosend;
+}
+
+/*
+ * Lab schedulers (IDs 5, 6).
+ *
+ * RTT input: the upstream QuicSocketState::m_smoothedRtt / m_rttVar update uses integer
+ * division (7 / 8 * srtt + 1 / 8 * sample == 0), so it alternates between the last sample and 0.
+ * The existing schedulers therefore use m_lastRtt; here we keep our own EWMA of m_lastRtt
+ * (alpha = 1/8, RFC 6298), updated whenever a new sample value is observed.
+ *
+ * Index convention (same as the existing schedulers): index i of m_subflows (active subflows)
+ * is used as the path id for m_socket->AvailableWindow (i) / BytesInFlight (i) and in the
+ * returned vector.
+ */
+double
+MpQuicScheduler::PathSrtt (uint8_t i)
+{
+  if (m_schedSrtt.size () < m_subflows.size ())
+    {
+      m_schedSrtt.resize (m_subflows.size (), 0.0);
+      m_schedLastSample.resize (m_subflows.size (), 0.0);
+    }
+  double sample = m_subflows[i]->m_tcb->m_lastRtt.Get ().GetSeconds ();
+  if (sample <= 0)
+    {
+      return m_schedSrtt[i];
+    }
+  if (sample != m_schedLastSample[i])
+    {
+      m_schedSrtt[i] = (m_schedSrtt[i] == 0) ? sample : 0.875 * m_schedSrtt[i] + 0.125 * sample;
+      m_schedLastSample[i] = sample;
+    }
+  return m_schedSrtt[i];
+}
+
+/*
+ * MinRTT-multi: N-path lowest-RTT-first.
+ * Port of ns-3 MPTCP MpTcpSchedulerFastestRTT::FindFastestSubflowWithFreeWindow (Coudron et al.)
+ * and Linux MPTCP default scheduler get_available_subflow(): among paths whose congestion
+ * window has room, pick the one with the lowest smoothed RTT. A path without an RTT sample
+ * is preferred (srtt 0 == lowest, as in Linux), so new paths get probed. If no path has room,
+ * nothing can be sent now; return the lowest-RTT path (SendPendingData sends 0 bytes).
+ * No penalisation / opportunistic retransmission (not expressible in this scheduler API).
+ */
+std::vector<double>
+MpQuicScheduler::MinRttMulti ()
+{
+  NS_LOG_FUNCTION (this);
+  std::vector<double> tosend (m_subflows.size (), 0.0);
+  if (m_subflows.size () <= 1)
+    {
+      m_lastUsedPathId = 0;
+      tosend[0] = 1.0;
+      return tosend;
+    }
+
+  int best = -1, bestAny = 0;
+  double bestRtt = 0, bestAnyRtt = -1;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      double rtt = PathSrtt (i);
+      if (bestAnyRtt < 0 || rtt < bestAnyRtt)
+        {
+          bestAnyRtt = rtt;
+          bestAny = i;
+        }
+      if (m_socket->AvailableWindow (i) == 0)
+        {
+          continue;
+        }
+      if (best < 0 || rtt < bestRtt)
+        {
+          best = i;
+          bestRtt = rtt;
+        }
+    }
+  m_lastUsedPathId = (best >= 0) ? best : bestAny;
+  NS_LOG_INFO ("MinRTT-multi path " << (int) m_lastUsedPathId << " srtt " << PathSrtt (m_lastUsedPathId)
+                                     << (best < 0 ? " (no free cwnd)" : ""));
+  tosend[m_lastUsedPathId] = 1.0;
+  return tosend;
+}
+
+/*
+ * EAT = OTIAS (Yang, Wang, Amer, "Out-of-order Transmission for In-order Arrival Scheduling
+ * for Multipath TCP", AINA Workshops 2014, Fig. 3, Eq. (1)-(3)), in packets (MSS units):
+ *   CanSend_j   = Cwnd_j - Outstanding_j                                  (1)
+ *   RTTsWait_j  = floor( (NotYetSent_j - CanSend_j) / Cwnd_j )            (2)  (clamped at 0)
+ *   T_j         = (RTTsWait_j + 0.5) * SRTT_j                             (3)
+ * Every packet i is scheduled, one MSS at a time, to the subflow with the smallest T_j, including
+ * subflows whose cwnd is currently full; it is then sent when that subflow's cwnd opens.
+ *
+ * Approximation for this MPQUIC code base (scheduler-only, "variant B"):
+ * the send buffer is one shared FIFO, there are no per-subflow NotYetSent queues. On every call
+ * the backlog (m_txBuffer AppSize) is therefore assigned virtually, packet by packet, with Eq.(1)-(3)
+ * starting from NotYetSent_j = 0, and only the packets that can leave now (min(assigned_j, CanSend_j))
+ * are returned as the per-path amount. The remaining assignment is recomputed on the next call
+ * with fresh state. Per-path amounts follow OTIAS; which stream bytes go on which path does not
+ * (the head of the shared buffer goes first), so OTIAS' out-of-order transmission is not reproduced.
+ * SRTT: scheduler-side EWMA (see PathSrtt). A subflow without an RTT sample has T = 0 (probed first).
+ */
+std::vector<double>
+MpQuicScheduler::Eat ()
+{
+  NS_LOG_FUNCTION (this);
+  const uint32_t n = m_subflows.size ();
+  std::vector<double> tosend (n, 0.0);
+  if (n <= 1)
+    {
+      m_lastUsedPathId = 0;
+      tosend[0] = 1.0;
+      return tosend;
+    }
+
+  const double mss = m_socket->GetSegSize ();
+  const double appSize = m_socket->GetBytesInBuffer ();
+  if (appSize <= 0)
+    {
+      tosend[m_lastUsedPathId < n ? m_lastUsedPathId : 0] = 1.0;
+      return tosend;
+    }
+
+  std::vector<double> srtt (n), cwnd (n);
+  std::vector<int64_t> canSend (n), notYet (n, 0);
+  for (uint32_t j = 0; j < n; j++)
+    {
+      srtt[j] = PathSrtt (j);
+      cwnd[j] = std::max (1.0, std::floor (m_subflows[j]->m_tcb->m_cWnd.Get () / mss));   // packets
+      canSend[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);                        // Eq.(1), packets
+    }
+
+  // virtual OTIAS assignment of the backlog, one packet at a time
+  int64_t backlog = (int64_t) std::ceil (appSize / mss);
+  const int64_t maxIter = 20000;
+  for (int64_t k = 0; k < backlog && k < maxIter; k++)
+    {
+      uint32_t best = 0;
+      double bestT = -1;
+      for (uint32_t j = 0; j < n; j++)
+        {
+          double wait = std::floor ((double) (notYet[j] - canSend[j]) / cwnd[j]);   // Eq.(2)
+          if (wait < 0)
+            {
+              wait = 0;
+            }
+          double t = (wait + 0.5) * srtt[j];                                          // Eq.(3)
+          if (bestT < 0 || t < bestT)
+            {
+              bestT = t;
+              best = j;
+            }
+        }
+      notYet[best]++;
+      // stop once every path's immediately sendable capacity has been decided
+      bool decided = true;
+      for (uint32_t j = 0; j < n; j++)
+        {
+          if (notYet[j] < canSend[j])
+            {
+              decided = false;
+              break;
+            }
+        }
+      if (decided)
+        {
+          break;
+        }
+    }
+
+  double total = 0;
+  for (uint32_t j = 0; j < n; j++)
+    {
+      int64_t now = std::min (notYet[j], canSend[j]);
+      if (now > 0)
+        {
+          // SendPendingData sends floor(AppSize * share / MSS) packets on path j (capped by its window)
+          tosend[j] = std::min (1.0, (now * mss + mss / 2) / appSize);
+          total += tosend[j];
+          m_lastUsedPathId = j;
+        }
+      NS_LOG_LOGIC ("EAT path " << j << " srtt " << srtt[j] << " cwnd_pkts " << cwnd[j]
+                                << " canSend " << canSend[j] << " assigned " << notYet[j]
+                                << " sendNow " << std::max<int64_t> (now, 0));
+    }
+  if (total == 0)
+    {
+      // nothing can leave now: the earliest-arrival path is waiting for its cwnd
+      uint32_t best = 0;
+      for (uint32_t j = 1; j < n; j++)
+        {
+          if (notYet[j] > notYet[best])
+            {
+              best = j;
+            }
+        }
+      m_lastUsedPathId = best;
+    }
   return tosend;
 }
 
