@@ -11,7 +11,7 @@
 | 항목 | 값 |
 |---|---|
 | 저장소 | `https://github.com/jspyo-keti/mpquic-ns3` (원본 `ssjShirley/mpquic-ns3` 포크) |
-| 브랜치 | `feat/w1-w2` = 원본 `99df419`(mpquic-1.2) + C++ 커밋 3개 + 이 폴더 |
+| 브랜치 | `feat/w1-w2-base` = 원본 `99df419`(mpquic-1.2) + C++ 커밋 3개 + 이 폴더 |
 | 스케줄러 | 0 RR, 1 MinRTT, 2 BLEST, 3 ECF, 4 Peekaboo (원본), 5 EAT, 6 MinRTT-multi |
 | 실험 프로그램 | 원본 `scratch/wns3-mpquic-two-path.cc`(dominating·competing), `wns3-mpquic-two-path-flip.cc`(degrade) |
 
@@ -24,7 +24,7 @@
 # 호스트: 새 작업 폴더
 mkdir -p mpquic-handover/workspace && cd mpquic-handover
 cp <이 저장소>/1w-2w/docker/docker-compose.yml .      # 컨테이너 mpquic-ho, ./workspace -> /workspace
-git clone -b feat/w1-w2 https://github.com/jspyo-keti/mpquic-ns3.git workspace/mpquic
+git clone -b feat/w1-w2-base https://github.com/jspyo-keti/mpquic-ns3.git workspace/mpquic
 docker compose up -d
 
 # 컨테이너 안: 빌드(바인드 마운트라 20분 안팎) + 3-seed 빠른 확인(63회)
