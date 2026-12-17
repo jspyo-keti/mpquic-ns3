@@ -78,7 +78,7 @@
 | `analyze.py`, `paper_figs.py`, `verify_scenarios.py`, `reference.csv` | `2w/` | 그대로 |
 | `stats.py` | `2w/` | 기준선 복사 위치 설명을 `1w-2w/baseline/`으로 (동작은 원래도 이 폴더 기준) |
 | `summary.py` | `2w/` | 그대로 |
-| `setup.sh` | `1w/` | 원본 복제 단계 제거(포크를 먼저 복제한 뒤 실행), GCC 11 수정은 99df419에 이미 있어 확인만, 저장소 = 이 폴더의 상위 |
+| `setup.sh` | `1w/` | 원본 복제 단계 제거(포크를 먼저 복제한 뒤 실행), GCC 11 수정은 99df419에 이미 있어 확인만, 저장소 = 이 폴더의 상위, `waf configure`를 3번까지 재시도(Windows 바인드 마운트에서 configure 시험 프로그램이 잠시 잠겨 실패하는 경우가 있음) |
 
 ## 옮기지 않은 것
 
