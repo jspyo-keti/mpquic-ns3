@@ -359,7 +359,7 @@
 
 **수정**: `AvailableWindow (i) < MSS`이면 건너뛴다. Linux out-of-tree MPTCP(`mptcp_is_temp_unavailable`, in_flight ≥ cwnd)와 같은 기준이다.
 
-**코드** (커밋 `5fd175a`, `git show 5fd175a`): `src/quic/model/mp-quic-scheduler.cc`의 `MinRttMulti ()`
+**코드** (커밋 `5fd175a`): `src/quic/model/mp-quic-scheduler.cc`의 `MinRttMulti ()`
 
 ```diff
 @@ -397,6 +397,11 @@ MpQuicScheduler::MinRttMulti ()
@@ -369,7 +369,7 @@
 +  // a path is usable only if its cwnd has room for one more segment (Linux out-of-tree MPTCP:
 +  // mptcp_is_temp_unavailable, in_flight >= cwnd). Before this fix the test was AvailableWindow == 0, so a path
 +  // with 1..MSS-1 bytes left was picked, SendPendingData sent nothing (silly-window check) and the next path
-+  // stayed idle although it had room. (Fix found in week 4; used for the 2026-12-14 2w baseline and the 3w rerun.)
++  // stayed idle although it had room.
 +  const uint32_t mss = m_socket->GetSegSize ();
    for (uint8_t i = 0; i < m_subflows.size (); i++)
      {
@@ -383,16 +383,6 @@
          {
            continue;
          }
-```
-
-주석 정리 (2026-12-17, 주석만 바뀌어 동작·결과는 같음): 이전 작업 이력 문구를 지웠다.
-
-```diff
-@@ -402,3 +402,3 @@ MpQuicScheduler::MinRttMulti ()
-   // with 1..MSS-1 bytes left was picked, SendPendingData sent nothing (silly-window check) and the next path
--  // stayed idle although it had room. (Fix found in week 4; used for the 2026-12-14 2w baseline and the 3w rerun.)
-+  // stayed idle although it had room.
-   const uint32_t mss = m_socket->GetSegSize ();
 ```
 
 **근거** (2026-12-14 기준선 재측정, 수정 전 `2026-12-07` 결과와 같은 seed 짝 비교):
