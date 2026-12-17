@@ -949,7 +949,7 @@ protected:
   double GetOliaAlpha(uint8_t pathId);
   
   void UpdateReward (uint32_t oldValue, uint32_t newValue);
-  int m_appCloseSentListNoEmpty;
+  int m_appCloseSentListNoEmpty {0};   //!< lab fix: was uninitialized (upstream issue #6)
   Time lastAckTime;
 };
 

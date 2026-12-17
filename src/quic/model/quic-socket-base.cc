@@ -2334,7 +2334,10 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
   // Find lost packets
   std::vector<Ptr<QuicSocketTxItem> > lostPackets = m_txBuffer->DetectLostPackets (pathId);
 
-  if (m_appCloseSentListNoEmpty && m_txBuffer->SentListIsEmpty()){
+  // lab fix (2026-12-07, user-approved): the application asked to close while data was outstanding; close
+  // only when nothing is outstanding on any path AND no application data is still waiting to be sent.
+  // (upstream closed as soon as all sent lists were momentarily empty, dropping the unsent data)
+  if (m_appCloseSentListNoEmpty && m_txBuffer->SentListIsEmpty() && m_txBuffer->AppSize () == 0){
     Close();
   }
 
