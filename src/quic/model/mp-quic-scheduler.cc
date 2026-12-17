@@ -400,7 +400,7 @@ MpQuicScheduler::MinRttMulti ()
   // a path is usable only if its cwnd has room for one more segment (Linux out-of-tree MPTCP:
   // mptcp_is_temp_unavailable, in_flight >= cwnd). Before this fix the test was AvailableWindow == 0, so a path
   // with 1..MSS-1 bytes left was picked, SendPendingData sent nothing (silly-window check) and the next path
-  // stayed idle although it had room. (Fix found in week 4; used for the 2026-12-14 2w baseline and the 3w rerun.)
+  // stayed idle although it had room.
   const uint32_t mss = m_socket->GetSegSize ();
   for (uint8_t i = 0; i < m_subflows.size (); i++)
     {

@@ -385,6 +385,16 @@
          }
 ```
 
+주석 정리 (2026-12-17, 주석만 바뀌어 동작·결과는 같음): 이전 작업 이력 문구를 지웠다.
+
+```diff
+@@ -402,3 +402,3 @@ MpQuicScheduler::MinRttMulti ()
+   // with 1..MSS-1 bytes left was picked, SendPendingData sent nothing (silly-window check) and the next path
+-  // stayed idle although it had room. (Fix found in week 4; used for the 2026-12-14 2w baseline and the 3w rerun.)
++  // stayed idle although it had room.
+   const uint32_t mss = m_socket->GetSegSize ();
+```
+
 **근거** (2026-12-14 기준선 재측정, 수정 전 `2026-12-07` 결과와 같은 seed 짝 비교):
 
 | 시나리오 | 완료 시간 중앙값 (전 → 후) | 빨라진 / 느려진 seed | Wilcoxon p |
