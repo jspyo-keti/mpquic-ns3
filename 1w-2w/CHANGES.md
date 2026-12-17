@@ -25,6 +25,281 @@
 - **공통**: 두 스케줄러 모두 `m_lastRtt`의 EWMA(7/8, `PathSrtt`)를 스케줄러가 직접 유지해 SRTT로 쓴다. 샘플이 없는 경로는 RTT 0으로 보아 먼저 시험한다.
 - **영향**: ID 0~4의 동작은 바뀌지 않는다(새 `case`만 추가).
 
+**코드** (커밋 `40900b9`, `git show 40900b9`):
+
+`src/quic/model/mp-quic-scheduler.h`: 스케줄러 번호와 함수·변수 선언 추가
+
+```diff
+@@ -40,7 +40,9 @@ public:
+       MIN_RTT,
+       BLEST,
+       ECF,
+-      PEEKABOO
++      PEEKABOO,
++      EAT,              // 5: earliest (estimated) arrival time, N paths (lab)
++      MIN_RTT_MULTI     // 6: lowest RTT among paths with free cwnd, N paths (lab)
+     } SchedulerType_t;
+   
+   /**
+@@ -78,6 +80,12 @@ private:
+   std::vector<double> MabDelay();
+   std::vector<double> Blest();
+   std::vector<double> Ecf();
++  std::vector<double> Eat();
++  std::vector<double> MinRttMulti();
++  double PathSrtt (uint8_t i);        //!< scheduler-side smoothed RTT [s] of active path i (0 = no sample yet)
++
++  std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt per path, kept by the scheduler
++  std::vector <double> m_schedLastSample;
+ 
+   uint32_t m_rate;
+   uint16_t m_lostPackets;
+```
+
+`src/quic/model/mp-quic-scheduler.cc`: `#include <cmath>`와 `GetNextPathIdToUse ()`의 `switch`에 새 `case` 추가
+
+```diff
+@@ -19,6 +19,7 @@
+  */
+ 
+ 
++#include <cmath>
+ #include "ns3/object.h"
+ #include "ns3/log.h"
+ #include "ns3/uinteger.h"
+
+@@ -138,6 +139,14 @@ MpQuicScheduler::GetNextPathIdToUse()
+       tosend = Peekaboo();
+       break;
+ 
++    case EAT:
++      tosend = Eat();
++      break;
++
++    case MIN_RTT_MULTI:
++      tosend = MinRttMulti();
++      break;
++
+     default:
+       tosend = RoundRobin();
+       break;
+```
+
+`src/quic/model/mp-quic-scheduler.cc`: `Ecf ()` 뒤에 `PathSrtt ()`, `MinRttMulti ()`, `Eat ()` 추가 (새 함수만 추가, 기존 함수는 그대로)
+
+<details>
+<summary>새 함수 전체 (198줄)</summary>
+
+```diff
+@@ -332,6 +341,204 @@ MpQuicScheduler::Ecf() //only allow two subflows
+   return tosend;
+ }
+ 
++/*
++ * Lab schedulers (IDs 5, 6).
++ *
++ * RTT input: the upstream QuicSocketState::m_smoothedRtt / m_rttVar update uses integer
++ * division (7 / 8 * srtt + 1 / 8 * sample == 0), so it alternates between the last sample and 0.
++ * The existing schedulers therefore use m_lastRtt; here we keep our own EWMA of m_lastRtt
++ * (alpha = 1/8, RFC 6298), updated whenever a new sample value is observed.
++ *
++ * Index convention (same as the existing schedulers): index i of m_subflows (active subflows)
++ * is used as the path id for m_socket->AvailableWindow (i) / BytesInFlight (i) and in the
++ * returned vector.
++ */
++double
++MpQuicScheduler::PathSrtt (uint8_t i)
++{
++  if (m_schedSrtt.size () < m_subflows.size ())
++    {
++      m_schedSrtt.resize (m_subflows.size (), 0.0);
++      m_schedLastSample.resize (m_subflows.size (), 0.0);
++    }
++  double sample = m_subflows[i]->m_tcb->m_lastRtt.Get ().GetSeconds ();
++  if (sample <= 0)
++    {
++      return m_schedSrtt[i];
++    }
++  if (sample != m_schedLastSample[i])
++    {
++      m_schedSrtt[i] = (m_schedSrtt[i] == 0) ? sample : 0.875 * m_schedSrtt[i] + 0.125 * sample;
++      m_schedLastSample[i] = sample;
++    }
++  return m_schedSrtt[i];
++}
++
++/*
++ * MinRTT-multi: N-path lowest-RTT-first.
++ * Port of ns-3 MPTCP MpTcpSchedulerFastestRTT::FindFastestSubflowWithFreeWindow (Coudron et al.)
++ * and Linux MPTCP default scheduler get_available_subflow(): among paths whose congestion
++ * window has room, pick the one with the lowest smoothed RTT. A path without an RTT sample
++ * is preferred (srtt 0 == lowest, as in Linux), so new paths get probed. If no path has room,
++ * nothing can be sent now; return the lowest-RTT path (SendPendingData sends 0 bytes).
++ * No penalisation / opportunistic retransmission (not expressible in this scheduler API).
++ */
++std::vector<double>
++MpQuicScheduler::MinRttMulti ()
++{
++  NS_LOG_FUNCTION (this);
++  std::vector<double> tosend (m_subflows.size (), 0.0);
++  if (m_subflows.size () <= 1)
++    {
++      m_lastUsedPathId = 0;
++      tosend[0] = 1.0;
++      return tosend;
++    }
++
++  int best = -1, bestAny = 0;
++  double bestRtt = 0, bestAnyRtt = -1;
++  for (uint8_t i = 0; i < m_subflows.size (); i++)
++    {
++      double rtt = PathSrtt (i);
++      if (bestAnyRtt < 0 || rtt < bestAnyRtt)
++        {
++          bestAnyRtt = rtt;
++          bestAny = i;
++        }
++      if (m_socket->AvailableWindow (i) == 0)
++        {
++          continue;
++        }
++      if (best < 0 || rtt < bestRtt)
++        {
++          best = i;
++          bestRtt = rtt;
++        }
++    }
++  m_lastUsedPathId = (best >= 0) ? best : bestAny;
++  NS_LOG_INFO ("MinRTT-multi path " << (int) m_lastUsedPathId << " srtt " << PathSrtt (m_lastUsedPathId)
++                                     << (best < 0 ? " (no free cwnd)" : ""));
++  tosend[m_lastUsedPathId] = 1.0;
++  return tosend;
++}
++
++/*
++ * EAT = OTIAS (Yang, Wang, Amer, "Out-of-order Transmission for In-order Arrival Scheduling
++ * for Multipath TCP", AINA Workshops 2014, Fig. 3, Eq. (1)-(3)), in packets (MSS units):
++ *   CanSend_j   = Cwnd_j - Outstanding_j                                  (1)
++ *   RTTsWait_j  = floor( (NotYetSent_j - CanSend_j) / Cwnd_j )            (2)  (clamped at 0)
++ *   T_j         = (RTTsWait_j + 0.5) * SRTT_j                             (3)
++ * Every packet i is scheduled, one MSS at a time, to the subflow with the smallest T_j, including
++ * subflows whose cwnd is currently full; it is then sent when that subflow's cwnd opens.
++ *
++ * Approximation for this MPQUIC code base (scheduler-only, "variant B"):
++ * the send buffer is one shared FIFO, there are no per-subflow NotYetSent queues. On every call
++ * the backlog (m_txBuffer AppSize) is therefore assigned virtually, packet by packet, with Eq.(1)-(3)
++ * starting from NotYetSent_j = 0, and only the packets that can leave now (min(assigned_j, CanSend_j))
++ * are returned as the per-path amount. The remaining assignment is recomputed on the next call
++ * with fresh state. Per-path amounts follow OTIAS; which stream bytes go on which path does not
++ * (the head of the shared buffer goes first), so OTIAS' out-of-order transmission is not reproduced.
++ * SRTT: scheduler-side EWMA (see PathSrtt). A subflow without an RTT sample has T = 0 (probed first).
++ */
++std::vector<double>
++MpQuicScheduler::Eat ()
++{
++  NS_LOG_FUNCTION (this);
++  const uint32_t n = m_subflows.size ();
++  std::vector<double> tosend (n, 0.0);
++  if (n <= 1)
++    {
++      m_lastUsedPathId = 0;
++      tosend[0] = 1.0;
++      return tosend;
++    }
++
++  const double mss = m_socket->GetSegSize ();
++  const double appSize = m_socket->GetBytesInBuffer ();
++  if (appSize <= 0)
++    {
++      tosend[m_lastUsedPathId < n ? m_lastUsedPathId : 0] = 1.0;
++      return tosend;
++    }
++
++  std::vector<double> srtt (n), cwnd (n);
++  std::vector<int64_t> canSend (n), notYet (n, 0);
++  for (uint32_t j = 0; j < n; j++)
++    {
++      srtt[j] = PathSrtt (j);
++      cwnd[j] = std::max (1.0, std::floor (m_subflows[j]->m_tcb->m_cWnd.Get () / mss));   // packets
++      canSend[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);                        // Eq.(1), packets
++    }
++
++  // virtual OTIAS assignment of the backlog, one packet at a time
++  int64_t backlog = (int64_t) std::ceil (appSize / mss);
++  const int64_t maxIter = 20000;
++  for (int64_t k = 0; k < backlog && k < maxIter; k++)
++    {
++      uint32_t best = 0;
++      double bestT = -1;
++      for (uint32_t j = 0; j < n; j++)
++        {
++          double wait = std::floor ((double) (notYet[j] - canSend[j]) / cwnd[j]);   // Eq.(2)
++          if (wait < 0)
++            {
++              wait = 0;
++            }
++          double t = (wait + 0.5) * srtt[j];                                          // Eq.(3)
++          if (bestT < 0 || t < bestT)
++            {
++              bestT = t;
++              best = j;
++            }
++        }
++      notYet[best]++;
++      // stop once every path's immediately sendable capacity has been decided
++      bool decided = true;
++      for (uint32_t j = 0; j < n; j++)
++        {
++          if (notYet[j] < canSend[j])
++            {
++              decided = false;
++              break;
++            }
++        }
++      if (decided)
++        {
++          break;
++        }
++    }
++
++  double total = 0;
++  for (uint32_t j = 0; j < n; j++)
++    {
++      int64_t now = std::min (notYet[j], canSend[j]);
++      if (now > 0)
++        {
++          // SendPendingData sends floor(AppSize * share / MSS) packets on path j (capped by its window)
++          tosend[j] = std::min (1.0, (now * mss + mss / 2) / appSize);
++          total += tosend[j];
++          m_lastUsedPathId = j;
++        }
++      NS_LOG_LOGIC ("EAT path " << j << " srtt " << srtt[j] << " cwnd_pkts " << cwnd[j]
++                                << " canSend " << canSend[j] << " assigned " << notYet[j]
++                                << " sendNow " << std::max<int64_t> (now, 0));
++    }
++  if (total == 0)
++    {
++      // nothing can leave now: the earliest-arrival path is waiting for its cwnd
++      uint32_t best = 0;
++      for (uint32_t j = 1; j < n; j++)
++        {
++          if (notYet[j] > notYet[best])
++            {
++              best = j;
++            }
++        }
++      m_lastUsedPathId = best;
++    }
++  return tosend;
++}
++
+ std::vector<double>
+ MpQuicScheduler::Peekaboo()
+ {
+```
+
+</details>
+
 ### ② 조기 종료 수정 (`QuicSocketBase::OnReceivedAckFrame`, upstream issue #6)
 
 **문제**: 앱(MpquicBulkSend)이 데이터를 모두 넘기고 닫기를 요청하면, 원본은 모든 경로의 송신 목록(sent list)이 **잠깐이라도 비는 순간** 연결을 닫았다. 아직 보내지 않은 앱 데이터가 버퍼에 남아 있어도 닫혀서 전송이 중간에 잘렸다. 또 그 판단에 쓰는 `m_appCloseSentListNoEmpty`가 초기화되지 않은 변수였다(issue #6, 정의되지 않은 동작).
@@ -32,6 +307,37 @@
 **수정**:
 - 조건에 `m_txBuffer->AppSize () == 0`을 추가했다. 모든 송신 목록이 비어 있고 **보낼 앱 데이터도 없을 때만** 닫는다.
 - `int m_appCloseSentListNoEmpty {0};`으로 초기화했다.
+
+**코드** (커밋 `97282a5`, `git show 97282a5`):
+
+`src/quic/model/quic-socket-base.h`
+
+```diff
+@@ -949,7 +949,7 @@ protected:
+   double GetOliaAlpha(uint8_t pathId);
+   
+   void UpdateReward (uint32_t oldValue, uint32_t newValue);
+-  int m_appCloseSentListNoEmpty;
++  int m_appCloseSentListNoEmpty {0};   //!< lab fix: was uninitialized (upstream issue #6)
+   Time lastAckTime;
+ };
+```
+
+`src/quic/model/quic-socket-base.cc`: `QuicSocketBase::OnReceivedAckFrame ()`
+
+```diff
+@@ -2334,7 +2334,10 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
+   // Find lost packets
+   std::vector<Ptr<QuicSocketTxItem> > lostPackets = m_txBuffer->DetectLostPackets (pathId);
+ 
+-  if (m_appCloseSentListNoEmpty && m_txBuffer->SentListIsEmpty()){
++  // lab fix (2026-12-07, user-approved): the application asked to close while data was outstanding; close
++  // only when nothing is outstanding on any path AND no application data is still waiting to be sent.
++  // (upstream closed as soon as all sent lists were momentarily empty, dropping the unsent data)
++  if (m_appCloseSentListNoEmpty && m_txBuffer->SentListIsEmpty() && m_txBuffer->AppSize () == 0){
+     Close();
+   }
+```
 
 **근거** (2026-12-07, 630회를 수정 전후로 비교):
 
@@ -52,6 +358,32 @@
 **문제**: 처음 구현은 `AvailableWindow (i) == 0`인 경로만 "꽉 참"으로 봤다. 창이 1~MSS−1 바이트만 남은 경로가 RTT가 가장 작으면 그 경로가 선택되는데, `SendPendingData`는 MSS보다 작은 조각을 보내지 않아(silly window 방지) 아무것도 나가지 않았다. 그동안 창에 여유가 있는 다른 경로는 놀았다.
 
 **수정**: `AvailableWindow (i) < MSS`이면 건너뛴다. Linux out-of-tree MPTCP(`mptcp_is_temp_unavailable`, in_flight ≥ cwnd)와 같은 기준이다.
+
+**코드** (커밋 `5fd175a`, `git show 5fd175a`): `src/quic/model/mp-quic-scheduler.cc`의 `MinRttMulti ()`
+
+```diff
+@@ -397,6 +397,11 @@ MpQuicScheduler::MinRttMulti ()
+ 
+   int best = -1, bestAny = 0;
+   double bestRtt = 0, bestAnyRtt = -1;
++  // a path is usable only if its cwnd has room for one more segment (Linux out-of-tree MPTCP:
++  // mptcp_is_temp_unavailable, in_flight >= cwnd). Before this fix the test was AvailableWindow == 0, so a path
++  // with 1..MSS-1 bytes left was picked, SendPendingData sent nothing (silly-window check) and the next path
++  // stayed idle although it had room. (Fix found in week 4; used for the 2026-12-14 2w baseline and the 3w rerun.)
++  const uint32_t mss = m_socket->GetSegSize ();
+   for (uint8_t i = 0; i < m_subflows.size (); i++)
+     {
+       double rtt = PathSrtt (i);
+@@ -405,7 +410,7 @@ MpQuicScheduler::MinRttMulti ()
+           bestAnyRtt = rtt;
+           bestAny = i;
+         }
+-      if (m_socket->AvailableWindow (i) == 0)
++      if (m_socket->AvailableWindow (i) < mss)
+         {
+           continue;
+         }
+```
 
 **근거** (2026-12-14 기준선 재측정, 수정 전 `2026-12-07` 결과와 같은 seed 짝 비교):
 
