@@ -165,3 +165,58 @@ wifi5g, `--SchedulerType=1 --Seed=1`. 한 번씩만 돌린 값이라 기준선�
 | `ho_blackout --hoStart=3 --hoDur=0.5` | 15 | 0 | 4920202 | 2.99809652 |
 
 - `ho_blackout`·`ho_mbb_emul`의 `completed=0`은 설계 4.2·4.3절 예상과 같다(P0 단절 뒤 수신이 멈춤). `ho_long`도 `long_p0_cut`(15 s) 직후 수신이 멈췄다(설계 4.4절 예상: t=15 s 단절에 bug 6). 우회하지 않았다.
+
+## Task 4: NetAnim 옵션과 인자 검사
+
+### `scratch/mpquic-sched-lab.cc` 추가 구조
+
+- 인자 `--anim=<파일>`(빈 값 = 끔, 기본), `--animStart`(앱 시각, 기본 0), `--animStop`(앱 시각, 기본 5). `--anim`이 있을 때만 `AnimationInterface`를 만든다(`new`, `Simulator::Destroy` 뒤 `delete`). `--anim`이 있으면 `animStart >= 0`, `animStop > animStart`가 아니면 `NS_FATAL_ERROR`.
+- `SetStartTime`/`SetStopTime`은 시뮬레이션 시각 `commStart + animStart`/`commStart + animStop`.
+- 고정 위치(`AnimationInterface::SetConstantPosition`): 클라이언트 (0, 50), 서버 (100, 50), 경로 k 라우터 A (30, 20+30k), B (70, 20+30k). 노드 설명 `Client`, `Server`, `P<k>-A`, `P<k>-B`. `EnablePacketMetadata (false)`.
+- `#include "ns3/netanim-module.h"` 추가. scratch 프로그램은 waf가 모든 모듈을 링크하므로 빌드 설정 변경은 없다.
+
+### Task 3 검토 반영 (C1~C3)
+
+```diff
+-  if (hoStart < 0)
++  if ((hoStart < 0 && hoStart != -1.0) || (hoDur < 0 && hoDur != -1.0))
++    {
++      NS_FATAL_ERROR ("--hoStart and --hoDur must be >= 0, or -1 for the scenario default");
++    }
++  if (hoStart == -1.0)
+...
+-  if (hoDur < 0)
++  if (hoDur == -1.0)
+...
++  if (scenario == "ho_long" && hoDur >= 10)
++    {
++      NS_FATAL_ERROR ("ho_long: --hoDur must be < 10 (P0 recover at hoStart+10+hoDur would be at "
++                      "or after the P1 shield / P0 return at hoStart+20)");
++    }
+...
+-      LinkState weak = {1, 100, p1.loss, false};
+       LinkState p0Fade = FadeStage (profile, 3);
+-      ev.push_back ({0.0, 1, weak, "mbb_p1_weak"});
+...
++  g_normal = init;
++  std::vector<LinkState> start = init;
++  if (scenario == "ho_mbb_emul")
++    {
++      start[1] = MbbP1Weak (init[1]);   // {1 Mbps, 100 ms, P1 loss}
++    }
+   for (uint32_t k = 0; k < paths.size (); ++k)
+     {
+-      ApplyLinkState (k, init[k], "init");
++      ApplyLinkState (k, start[k], "init");
+     }
+-  g_normal = init;
+```
+
+- C1: `--hoStart`/`--hoDur`는 정확히 `-1`만 "미지정"이다. 그 밖의 음수는 `NS_FATAL_ERROR`(`--dataSize`와 같은 방식).
+- C2: `ho_long`에서 `hoDur >= 10`이면 `NS_FATAL_ERROR`(P0 복구가 P1 차폐·P0 복귀 시점 이후가 됨).
+- C3: `ho_mbb_emul`의 P1 처음 상태가 약한 5G 상태다. `events.csv`에 P1 `init` 행이 `1, 100`으로 찍히고, Task 3 표(위)의 `mbb_p1_weak` 행은 더 이상 없다. 장치 설치 값(ACK 방향 대역폭 포함)은 정상값 그대로이고, 적용 시점만 앱 시각 0(시뮬레이션 `commStart`)에서 시뮬레이션 0 s로 당겨졌다(그 사이 트래픽 없음). 같은 인자로 이전 바이너리와 `summary.csv`(`sim_wall_s` 제외)·`scheduler1-rx.txt`가 같았다.
+
+### 확인 결과 (wifi5g, MinRTT, seed 1)
+
+- `--scenario=ho_blackout --dataSize=5000000 --maxSimTime=10 --anim=anim.xml --animStart=1.5 --animStop=4.5`: `anim.xml` 923,827 B. 같은 실행을 `--anim` 없이 돌린 결과와 `summary.csv`(`sim_wall_s` 제외)·`events.csv`·`scheduler1-rx.txt`가 같았다.
+- 4-4(사용자 NetAnim 확인)는 통제자 결정(C4)으로 XML 검사로 대신했다: `<node>` 6개(2+2N, N=2), 위치·설명 모두 위 값과 일치, 패킷 기록 시각 2.500~5.496 s(시뮬레이션 시각 = 앱 1.5~4.5 s 창). NetAnim으로 여는 확인은 PR 때 사용자가 한다.

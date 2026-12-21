@@ -31,6 +31,7 @@
 #include "ns3/point-to-point-module.h"
 #include "ns3/applications-module.h"
 #include "ns3/flow-monitor-module.h"
+#include "ns3/netanim-module.h"
 #include <chrono>
 #include <algorithm>
 #include <fstream>
@@ -304,6 +305,15 @@ FadeStage (const std::string &profile, uint32_t i)
   return (profile == "wifi5g") ? wifi5g[i] : drone[i];
 }
 
+// ho_mbb_emul P1 before hoStart (design 4.3): weak 5G, 1 Mbps / 100 ms, normal loss.
+// It is P1's initial state in that scenario (logged as the "init" row).
+static LinkState
+MbbP1Weak (const LinkState &p1)
+{
+  LinkState s = {1, 100, p1.loss, false};
+  return s;
+}
+
 static LinkState
 WithCut (LinkState s, bool cut)
 {
@@ -339,9 +349,7 @@ ScheduleScenario (const std::string &scenario, const std::string &profile, doubl
     }
   else if (scenario == "ho_mbb_emul")
     {
-      LinkState weak = {1, 100, p1.loss, false};
       LinkState p0Fade = FadeStage (profile, 3);
-      ev.push_back ({0.0, 1, weak, "mbb_p1_weak"});
       ev.push_back ({hoStart, 1, p1, "mbb_p1_up"});
       ev.push_back ({hoStart + hoDur, 0, p0Fade, "mbb_p0_degrade"});
       ev.push_back ({hoStart + hoDur + 1, 0, WithCut (p0Fade, true), "mbb_p0_cut"});
@@ -459,6 +467,9 @@ main (int argc, char *argv[])
   int seed = 1;
   int ccType = QuicSocketBase::OLIA;
   std::string outPrefix = ".";
+  std::string animFile = "";      // empty = no NetAnim output
+  double animStart = 0.0;         // app time (s)
+  double animStop = 5.0;          // app time (s)
 
   // BLEST/ECF attributes: defaults as the week 1-2 sweeps passed them
   // (1w-2w/scenarios.json BLambda=200, BVar=0). MabRate/Select as wns3-mpquic-two-path.cc.
@@ -481,16 +492,28 @@ main (int argc, char *argv[])
   cmd.AddValue ("BLambda", "BLEST lambda (ns3::MpQuicScheduler::BlestLambda)", bLambda);
   cmd.AddValue ("BVar", "BLEST/ECF var (ns3::MpQuicScheduler::BlestVar)", bVar);
   cmd.AddValue ("outPrefix", "output directory", outPrefix);
+  cmd.AddValue ("anim", "NetAnim XML file; empty = off", animFile);
+  cmd.AddValue ("animStart", "NetAnim start, app time (s)", animStart);
+  cmd.AddValue ("animStop", "NetAnim stop, app time (s)", animStop);
   cmd.Parse (argc, argv);
 
   std::vector<PathSpec> spec = MakeProfile (profile);
-  if (hoStart < 0)
+  if ((hoStart < 0 && hoStart != -1.0) || (hoDur < 0 && hoDur != -1.0))
+    {
+      NS_FATAL_ERROR ("--hoStart and --hoDur must be >= 0, or -1 for the scenario default");
+    }
+  if (hoStart == -1.0)
     {
       hoStart = (scenario == "ho_long") ? 5.0 : 2.0;
     }
-  if (hoDur < 0)
+  if (hoDur == -1.0)
     {
       hoDur = 2.0;
+    }
+  if (scenario == "ho_long" && hoDur >= 10)
+    {
+      NS_FATAL_ERROR ("ho_long: --hoDur must be < 10 (P0 recover at hoStart+10+hoDur would be at "
+                      "or after the P1 shield / P0 return at hoStart+20)");
     }
   if (dataSize < -1)
     {
@@ -510,6 +533,10 @@ main (int argc, char *argv[])
   if (maxSimTime <= 0 || commStart < 0)
     {
       NS_FATAL_ERROR ("--maxSimTime must be > 0 and --commStart >= 0");
+    }
+  if (!animFile.empty () && (animStart < 0 || animStop <= animStart))
+    {
+      NS_FATAL_ERROR ("--animStart must be >= 0 and --animStop > --animStart");
     }
   g_commStart = commStart;
   g_maxSimTime = maxSimTime;
@@ -571,11 +598,18 @@ main (int argc, char *argv[])
   g_events << std::setprecision (9);
   g_events << "t_app_s,path,label,rate_mbps,delay_ms,loss,cut" << std::endl;
   InstallErrorModels (paths);
+  // Devices stay installed with the normal state (ACK direction keeps it); only the
+  // applied initial state differs: ho_mbb_emul starts P1 in the weak 5G state.
+  g_normal = init;
+  std::vector<LinkState> start = init;
+  if (scenario == "ho_mbb_emul")
+    {
+      start[1] = MbbP1Weak (init[1]);
+    }
   for (uint32_t k = 0; k < paths.size (); ++k)
     {
-      ApplyLinkState (k, init[k], "init");
+      ApplyLinkState (k, start[k], "init");
     }
-  g_normal = init;
   ScheduleScenario (scenario, profile, hoStart, hoDur);
 
   double stopTime = commStart + maxSimTime;
@@ -603,6 +637,33 @@ main (int argc, char *argv[])
   Ptr<FlowMonitor> monitor = flowmon.InstallAll ();
   ThroughputMonitor (&flowmon, monitor, stream, &paths);
 
+  // NetAnim (only with --anim): fixed positions, no packet metadata, window in app time.
+  AnimationInterface *anim = 0;
+  if (!animFile.empty ())
+    {
+      AnimationInterface::SetConstantPosition (cli, 0, 50);
+      AnimationInterface::SetConstantPosition (srv, 100, 50);
+      for (uint32_t k = 0; k < paths.size (); ++k)
+        {
+          AnimationInterface::SetConstantPosition (NodeList::GetNode (2 + 2 * k), 30, 20 + 30 * k);
+          AnimationInterface::SetConstantPosition (NodeList::GetNode (3 + 2 * k), 70, 20 + 30 * k);
+        }
+      anim = new AnimationInterface (animFile);
+      anim->EnablePacketMetadata (false);
+      anim->SetStartTime (Seconds (commStart + animStart));
+      anim->SetStopTime (Seconds (commStart + animStop));
+      anim->UpdateNodeDescription (cli, "Client");
+      anim->UpdateNodeDescription (srv, "Server");
+      for (uint32_t k = 0; k < paths.size (); ++k)
+        {
+          std::ostringstream a, b;
+          a << "P" << k << "-A";
+          b << "P" << k << "-B";
+          anim->UpdateNodeDescription (2 + 2 * k, a.str ());
+          anim->UpdateNodeDescription (3 + 2 * k, b.str ());
+        }
+    }
+
   Simulator::Stop (Seconds (stopTime));
   Simulator::Run ();
   double simEnd = Simulator::Now ().GetSeconds ();
@@ -627,6 +688,7 @@ main (int argc, char *argv[])
   pathsFile.close ();
 
   Simulator::Destroy ();
+  delete anim;
   g_events.close ();
   double simWall = std::chrono::duration<double> (std::chrono::steady_clock::now () - wallStart).count ();
 
