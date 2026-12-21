@@ -3,7 +3,7 @@
 
 Week 3-4 copy of 1w-2w/run_sweep.py (1w-2w/ is unchanged). Runs inside the mpquic-ns3 container
 (fork layout: <repo>/3w-4w). Each run executes build/scratch/mpquic-sched-lab directly (no ./waf) in its
-own temp directory, because the program writes fixed-name files (summary.csv, events.csv,
+own temp directory, because the program writes fixed-name files (summary.csv, events.csv, timeseries.csv,
 scheduler<N>-rx.txt, scheduler<N>-paths.txt) into the current directory.
 
 Examples
