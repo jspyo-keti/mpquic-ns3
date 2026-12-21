@@ -16,13 +16,14 @@ void SetLayout (Ptr<Node> cli, Ptr<Node> srv, const std::vector<PathLinks> &path
 
 // NetSimulyzer orchestrator and event log; null if file is empty.
 Ptr<netsimulyzer::Orchestrator> NetsimCreate (const std::string &file);
-// Node models, throughput graph, colored bottleneck links, transmission bubbles, ACK view.
+// Node models, throughput graph, colored bottleneck links, ACK view; sampled router
+// transmissions to <outPrefix>/netsim-tx.csv (for 3w-4w/netsim_packets.py).
 void NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> srv,
                   const std::vector<PathLinks> &paths, Ptr<Application> sinkApp, double netsimInterval,
-                  double stopTime);
+                  double stopTime, const std::string &outPrefix);
 Ptr<netsimulyzer::XYSeries> NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
                                           const netsimulyzer::Color3Value &color);
-// Called by ApplyLinkState: link color, cut state for the bubbles, event log line.
+// Called by ApplyLinkState: link color, cut state for netsim-tx.csv, event log line.
 void VisualLinkState (uint32_t k, bool cut, const std::string &logLine);
 
 // NetAnim writer with node names; window in simulation time.

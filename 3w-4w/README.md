@@ -60,9 +60,15 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 ### 시각화 옵션
 
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
-- `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색)과 송신 원, 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 패킷 이동 애니메이션은 없으므로 NetAnim으로 본다. Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
-- 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`으로 후처리한 JSON을 연다(데이터=경로 색, ACK=회색, 단절 중=검정, 시간은 늘린 값).
+- `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색), 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 라우터 송신을 간격마다 하나씩 골라 `netsim-tx.csv`에 쓴다(화면에는 그리지 않음). Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
+- 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`(같은 폴더의 `netsim-tx.csv`를 읽음)으로 후처리한 JSON을 연다(데이터=경로 색, ACK=회색, 단절 중=검정, 시간은 늘린 값).
 - 둘 다 켜도 결과 파일은 끄고 돌린 것과 같다. 자세한 내용은 `CHANGES.md`.
+
+### ns-3 로그 (`ns-log.txt`)
+
+- 기본으로 모든 구성 요소의 error·warn 로그를 `--outPrefix` 폴더의 `ns-log.txt`에 저장한다(시각, 노드, 함수, 수준 접두어). `--nsLog`로 바꾼다: `off`, `warn`(기본), `quic-info`(QUIC 구성 요소만 info까지), `info`(모든 구성 요소 info까지).
+- 크기·속도(wifi5g ho_blackout MinRTT, 앱 시각 1 s 기준): `warn` 약 0.5 MB(대부분 FlowMonitor의 "Not counting fragmented packets"), `quic-info` 약 60 MB·약 3배 느림, `info` 약 98 MB·약 5배 느림. 긴 실행이나 sweep에서는 `warn`으로 둔다. `level_all`은 ns-3 라우팅 로그에서 Segmentation fault가 나서 넣지 않았다.
+- `run_sweep.py`는 `ns-log.txt`를 보관하지 않는다(`--keep-raw`일 때만).
 
 ### 3주차 5-seed 실행 (tmux)
 

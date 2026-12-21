@@ -39,5 +39,15 @@ class NetsimPacketsTest(unittest.TestCase):
         self.assertEqual(len(doc["nodes"]), 6 + nsp.POOL)
 
 
+    def test_load_tx_csv(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write("t_sim_ns,node,path,data,cut\n1500000000,2,0,1,0\n1600000000,5,1,0,0\n")
+        tx = nsp.load_tx(f.name)
+        os.remove(f.name)
+        self.assertEqual([(e["id"], e["nanoseconds"]) for e in tx], [(2, 1500000000), (5, 1600000000)])
+        self.assertEqual(tx[0]["color"], nsp.PATH_COLORS[0])
+
+
 if __name__ == "__main__":
     unittest.main()

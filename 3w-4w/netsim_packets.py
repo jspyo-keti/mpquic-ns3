@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Add flying packet tokens to a mpquic-sched-lab NetSimulyzer JSON (post-processing).
 
-NetSimulyzer has no packet animation. mpquic-sched-lab --netsim already writes sampled
-"node-transmit" events (one per router device per --netsimInterval):
+NetSimulyzer has no packet animation. mpquic-sched-lab --netsim writes sampled router
+transmissions to netsim-tx.csv (one per router device per --netsimInterval, every one while
+the path is cut):
   router A of path k (node 2+2k): data leaving on the bottleneck (path color)
   router B of path k (node 3+2k): ACK direction leaving on the bottleneck (gray)
+(Older JSON files drew them as "node-transmit" bubbles; those are used if no --tx is given.)
 This script turns each of them into a small sphere that flies
   data: router A -> router B -> server        ACK: router B -> router A -> client
 and writes a new JSON. The simulation is not touched, so results stay exactly the same
@@ -16,11 +18,13 @@ ones. Tokens are black while the path is cut (the packet is lost).
 
 Usage:
   python3 netsim_packets.py ho_fade.json --events events.csv --summary summary.csv \
-      -o ho_fade_pkts.json [--scale 20] [--access 0.05] [--step 0.02]
+      [--tx netsim-tx.csv] -o ho_fade_pkts.json [--scale 20] [--access 0.05] [--step 0.02]
+  (--tx defaults to netsim-tx.csv next to the JSON if that file exists)
 """
 import argparse
 import csv
 import json
+import os
 
 BLACK = {"red": 0, "green": 0, "blue": 0}
 GRAY = {"red": 128, "green": 128, "blue": 128}
@@ -28,6 +32,21 @@ PARK = {"x": 50.0, "y": 35.0, "z": -20.0}   # below the ground plane
 POOL = 64
 TOKEN_Z = 3.0
 PKT_BYTES = 1500
+# NetSimulyzer BLUE, RED, GREEN, ORANGE, PURPLE (color-palette.h): path colors of --netsim
+PATH_COLORS = [{"red": 37, "green": 137, "blue": 189}, {"red": 245, "green": 61, "blue": 0},
+               {"red": 9, "green": 232, "blue": 94}, {"red": 255, "green": 167, "blue": 51},
+               {"red": 120, "green": 41, "blue": 163}]
+
+
+def load_tx(path):
+    """netsim-tx.csv -> transmit events in the shape of NetSimulyzer node-transmit events."""
+    out = []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            k = int(r["path"])
+            out.append({"type": "node-transmit", "id": int(r["node"]), "nanoseconds": int(r["t_sim_ns"]),
+                        "color": PATH_COLORS[k % len(PATH_COLORS)]})
+    return out
 
 
 def load_link_states(events_csv):
@@ -73,7 +92,7 @@ def flight(points, t0, durations, step):
     return out
 
 
-def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02):
+def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None):
     nodes = {n["id"]: n for n in doc["nodes"]}
     pos = {i: (n["position"]["x"], n["position"]["y"]) for i, n in nodes.items()}
     n_paths = len(states)
@@ -91,7 +110,7 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02):
     busy_until = [0.0] * POOL
     nxt = 0
     launched = 0
-    for e in doc["events"]:
+    for e in (tx if tx is not None else doc["events"]):
         if e.get("type") != "node-transmit":
             continue
         nid = e["id"]
@@ -141,6 +160,7 @@ def main():
     ap.add_argument("json")
     ap.add_argument("--events", required=True, help="events.csv of the same run")
     ap.add_argument("--summary", required=True, help="summary.csv of the same run (comm_start_s)")
+    ap.add_argument("--tx", help="netsim-tx.csv of the same run (default: next to the JSON)")
     ap.add_argument("-o", "--out", required=True)
     ap.add_argument("--scale", type=float, default=20.0)
     ap.add_argument("--access", type=float, default=0.05)
@@ -148,7 +168,9 @@ def main():
     a = ap.parse_args()
     with open(a.json) as f:
         doc = json.load(f)
-    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step)
+    tx_path = a.tx or os.path.join(os.path.dirname(os.path.abspath(a.json)), "netsim-tx.csv")
+    tx = load_tx(tx_path) if os.path.exists(tx_path) else None
+    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step, tx)
     with open(a.out, "w") as f:
         json.dump(doc, f)
     print("tokens launched: %d -> %s" % (n, a.out))
