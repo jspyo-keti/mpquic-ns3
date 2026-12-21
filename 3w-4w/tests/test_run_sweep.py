@@ -65,13 +65,13 @@ class ArgsAndGroupsTest(unittest.TestCase):
     def test_build_args(self):
         args = run_sweep.build_args(self.scen["wifi5g_ho_fade"], 1, 3)
         for a in ("--profile=wifi5g", "--scenario=ho_fade", "--hoStart=2.0", "--hoDur=2.0",
-                  "--maxSimTime=60", "--commStart=1.0", "--CcType=1", "--SchedulerType=1", "--Seed=3"):
+                  "--maxSimTime=60", "--commStart=1.0", "--CcType=1", "--BLambda=200", "--BVar=0",
+                  "--SchedulerType=1", "--Seed=3"):
             self.assertIn(a, args)
         # program args first, in PROGRAM_ARGS order, then SchedulerType and Seed
         self.assertEqual(args[:3], ["--profile=wifi5g", "--scenario=ho_fade", "--hoStart=2.0"])
-        self.assertEqual(args[-2:], ["--SchedulerType=1", "--Seed=3"])
-        # BLambda/BVar are not program args of mpquic-sched-lab
-        self.assertFalse([a for a in args if a.startswith(("--BLambda", "--BVar"))])
+        self.assertEqual(args[-4:], ["--BLambda=200", "--BVar=0", "--SchedulerType=1", "--Seed=3"])
+        self.assertNotIn("scheduler_attrs", self.scen["wifi5g_ho_fade"])
         self.assertEqual(run_sweep.build_args(self.scen["drone_ho_blackout"], 0, 1)[:2],
                          ["--profile=drone", "--scenario=ho_blackout"])
 
@@ -103,6 +103,41 @@ class ArgsAndGroupsTest(unittest.TestCase):
         jobs, _ = run_sweep.make_jobs(["ho_fade"], self.scen, ["MinRTT"], [1], overrides={"profile": "drone"},
                                       supported={1})
         self.assertIn("--profile=drone", run_sweep.build_args(jobs[0]["scen"], 1, 1))
+
+    def test_default_tag(self):
+        self.assertEqual(run_sweep.default_tag(["w3-check"], [], {}), "w3-check")
+        self.assertEqual(run_sweep.default_tag([], ["ho_fade"], {"profile": "drone"}), "ho_fade+profile=drone")
+        self.assertEqual(run_sweep.default_tag([], ["ho_fade"], {"profile": "drone", "hoDur": 0.5}),
+                         "ho_fade+profile=drone+hoDur=0.5")
+        self.assertEqual(run_sweep.default_tag([], ["a"], {"profile": "x/y z"}), "a+profile=x_y_z")
+        # a run with --set never shares the folder of the same scenarios without it
+        self.assertNotEqual(run_sweep.default_tag([], ["ho_fade"], {}),
+                            run_sweep.default_tag([], ["ho_fade"], {"profile": "drone"}))
+
+    def test_check_resume_overrides(self):
+        meta = {"invocations": [{"time": "t0", "overrides": {"profile": "drone"}}]}
+        run_sweep.check_resume_overrides(meta, {"profile": "drone"})  # same: no error
+        run_sweep.check_resume_overrides({"invocations": []}, {"profile": "wifi5g"})
+        with self.assertRaises(SystemExit) as cm:
+            run_sweep.check_resume_overrides(meta, {})
+        self.assertIn("--set", str(cm.exception))
+        with self.assertRaises(SystemExit):
+            run_sweep.check_resume_overrides(meta, {"profile": "wifi5g"})
+
+    def test_worker_error_row(self):
+        import concurrent.futures as cf
+        jobs, _ = run_sweep.make_jobs(["wifi5g_ho_fade"], self.scen, ["MinRTT"], [3], supported={1})
+        fu = cf.Future()
+        fu.set_exception(RuntimeError("boom"))
+        r = run_sweep.result_row(fu, jobs[0])
+        self.assertEqual((r["scenario"], r["scheduler"], r["scheduler_id"], r["seed"], r["status"]),
+                         ("wifi5g_ho_fade", "MinRTT", 1, 3, "failed"))
+        self.assertIn("RuntimeError: boom", r["note"])
+        self.assertIn("--SchedulerType=1 --Seed=3", r["cmd"])
+        self.assertEqual(set(r) - set(run_sweep.COLUMNS), set())
+        ok = cf.Future()
+        ok.set_result({"status": "ok"})
+        self.assertEqual(run_sweep.result_row(ok, jobs[0]), {"status": "ok"})
 
 
 FAKE_PROGRAM = """#!/bin/sh

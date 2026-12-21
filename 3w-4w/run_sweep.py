@@ -59,9 +59,10 @@ SCHEDULERS = {
 }
 SCHED_ORDER = list(SCHEDULERS)
 
-# mpquic-sched-lab arguments run_sweep passes (plus --SchedulerType and --Seed). BLambda/BVar are not
-# program arguments; the program keeps the week 1-2 scheduler attribute defaults (200 / 0).
-PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType"]
+# mpquic-sched-lab arguments run_sweep passes (plus --SchedulerType and --Seed). BLambda/BVar (BLEST/ECF
+# parameters) are passed on every run with the week 1-2 values 200 / 0 from scenarios.json defaults.
+PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType",
+                "BLambda", "BVar"]
 
 COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wall_s", "returncode", "note", "cmd"]
 # summary.csv columns (design doc 6.2). Its "scenario" (the program scenario, e.g. ho_fade) is stored as
@@ -202,7 +203,7 @@ def git_info(repo=REPO):
         except Exception as e:  # noqa: BLE001 - report, don't hide
             return f"ERR {e}"
     return {"commit": g("rev-parse", "HEAD"), "branch": g("rev-parse", "--abbrev-ref", "HEAD"),
-            "dirty_files": g("status", "--porcelain", "--untracked-files=no").splitlines()}
+            "dirty_files": g("status", "--porcelain").splitlines()}  # untracked too (e.g. new scratch/*.cc)
 
 
 # ---------------------------------------------------------------- one run
@@ -293,6 +294,40 @@ def run_one(job, keep_raw, raw_root, timeout):
     return row
 
 
+def default_tag(groups, names, overrides):
+    """Result folder tag: groups (or scenario names) joined, plus the --set overrides, e.g.
+    ho_fade+profile=drone. Characters unsafe in a folder name become '_'."""
+    parts = list(groups or names) + [f"{k}={v}" for k, v in overrides.items()]
+    return re.sub(r"[^A-Za-z0-9._+=-]", "_", "+".join(parts))
+
+
+def check_resume_overrides(meta, overrides):
+    """Resuming into an existing folder is only safe with the same --set overrides: rows already in
+    runs.csv are keyed by (scenario, scheduler, seed) and would otherwise be skipped wrongly."""
+    want = json.loads(json.dumps(overrides))
+    for inv in meta.get("invocations", []):
+        had = inv.get("overrides", {})
+        if had != want:
+            raise SystemExit(f"output folder was run with --set {had or '(none)'} at {inv.get('time')}, "
+                             f"now {want or '(none)'}; use another --tag/--out")
+
+
+def failed_row(job, exc):
+    """Row for a run whose worker raised (the run is not lost from runs.csv)."""
+    return {"scenario": job["scenario"], "scheduler": job["scheduler"], "scheduler_id": job["sid"],
+            "seed": job["seed"], "status": "failed", "wall_s": "", "returncode": "",
+            "note": f"run_sweep worker error: {type(exc).__name__}: {exc}"[:300],
+            "cmd": " ".join([job["scen"].get("program", DEFAULT_PROGRAM)]
+                            + build_args(job["scen"], job["sid"], job["seed"]))}
+
+
+def result_row(fu, job):
+    try:
+        return fu.result()
+    except Exception as e:  # noqa: BLE001 - recorded as a failed row, sweep goes on
+        return failed_row(job, e)
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -354,10 +389,13 @@ def main():
             raise SystemExit(f"unknown scheduler {s}; have {SCHED_ORDER}")
     seeds = parse_seeds(a.seeds)
 
-    tag = a.tag or "+".join(a.group or names)
+    tag = a.tag or default_tag(a.group, names, overrides)
     out = Path(a.out) if a.out else WS / "results" / f"{dt.datetime.now().strftime('%Y%m%d')}_{tag}"
     raw_root = out / "raw"
     csv_path = out / "runs.csv"
+    meta_path = out / "meta.json"
+    if meta_path.exists():
+        check_resume_overrides(json.loads(meta_path.read_text()), overrides)
 
     for n in names:
         exe = REPO / "build" / "scratch" / scen_all[n].get("program", DEFAULT_PROGRAM)
@@ -382,7 +420,6 @@ def main():
         return 0
 
     out.mkdir(parents=True, exist_ok=True)
-    meta_path = out / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {"invocations": []}
     meta["invocations"].append({
         "time": dt.datetime.now().isoformat(timespec="seconds"),
@@ -407,9 +444,9 @@ def main():
     t0 = time.time()
     counts = {}
     with cf.ProcessPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = [ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout) for j in jobs]
+        futs = {ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout): j for j in jobs}
         for i, fu in enumerate(cf.as_completed(futs), 1):
-            r = fu.result()
+            r = result_row(fu, futs[fu])
             w.writerow(r)
             f.flush()
             counts[r["status"]] = counts.get(r["status"], 0) + 1
