@@ -484,15 +484,15 @@ static LinkState
 FadeStage (const std::string &profile, uint32_t i)
 {
   static const LinkState wifi5g[4] = {
-                                        {18, 15, 0.005, false}, 
+                                        {18, 15, 0.005, false},
                                         {10, 35, 0.02, false},
-                                        {4, 70, 0.05, false}, 
+                                        {4, 70, 0.05, false},
                                         {1, 120, 0.12, false}
                                     };
   static const LinkState drone[4] = {
-                                      {14, 20, 0.01, false}, 
+                                      {14, 20, 0.01, false},
                                       {7, 45, 0.03, false},
-                                      {2, 80, 0.08, false}, 
+                                      {2, 80, 0.08, false},
                                       {0.5, 120, 0.15, false}
                                     };
   return (profile == "wifi5g") ? wifi5g[i] : drone[i];
