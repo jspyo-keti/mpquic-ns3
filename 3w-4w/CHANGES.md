@@ -298,3 +298,17 @@ wifi5g, `--SchedulerType=1 --Seed=1`. 한 번씩만 돌린 값이라 기준선�
 - `README.md` 미정 사항: seed 방식(`SetSeed` 유지 / `SetRun`)은 4주차가 아니라 `w3-check` 5-seed 실행 전에 정해야 한다고 고쳤다. `SetSeed`는 그대로다.
 - `scenarios.json` `ho_long` 설명: "P1 blocked" → P1 차폐(wifi5g 2.5 Mbps/72 ms/6%, drone 2 Mbps/90 ms/6%, 단절 아님).
 - 위 Task 3 표 `mbb_p1_weak` 행에 "Task 4 C3 이후 init 행으로 대체"를 덧붙였다.
+
+## NetSimulyzer 모듈 추가 (브랜치 feat/w3-netsimulyzer)
+
+- `contrib/netsimulyzer`를 git 서브모듈로 추가했다. 원격 `https://github.com/usnistgov/NetSimulyzer-ns3-module`, 태그 `v1.0.0`(a6ebf88, 2021-03). 최신 master는 ns-3.36 이상 API를 전제로 하므로 ns-3.33-dev 시기 버전에 고정했다.
+- `contrib/.gitignore`가 모든 파일을 무시하므로 `git submodule add -f`로 추가했다.
+- 이 모듈의 wscript가 configure에서 전역 `CXXFLAGS`에 `-std=c++17`을 덧붙인다. 그래서 ns-3 전체가 C++17로 다시 빌드된다.
+
+```
+before: CXXFLAGS = ['-O0', '-ggdb', '-g3', '-Wall', '-Werror', '-std=c++11', ...]
+after:  CXXFLAGS = ['-O0', '-ggdb', '-g3', '-Wall', '-Werror', '-std=c++11', '-std=c++17', ...]   # 뒤의 c++17이 적용됨
+```
+
+- 확인: `./waf configure --enable-examples --enable-tests` 후 `./waf build` 성공(경고 없음, 13분 24초). 같은 인자(wifi5g, ho_fade, MinRTT, seed 1)로 돌린 결과가 C++11 빌드 때와 같다: fct_s 13.6299541, p0_rx_bytes 18558930, p1_rx_bytes 7917217.
+- 새로 클론할 때는 `git clone --recurse-submodules` 또는 클론 뒤 `git submodule update --init`이 필요하다.

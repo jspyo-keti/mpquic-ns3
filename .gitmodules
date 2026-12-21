@@ -1,0 +1,3 @@
+[submodule "contrib/netsimulyzer"]
+	path = contrib/netsimulyzer
+	url = https://github.com/usnistgov/NetSimulyzer-ns3-module
