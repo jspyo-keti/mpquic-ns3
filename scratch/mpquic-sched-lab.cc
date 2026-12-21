@@ -1318,6 +1318,10 @@ main (int argc, char *argv[])
           const netsimulyzer::Color3Value pal[2][3] = {
             {netsimulyzer::BLUE_VALUE, netsimulyzer::DARK_BLUE_VALUE, netsimulyzer::GREEN_VALUE},
             {netsimulyzer::RED_VALUE, netsimulyzer::DARK_RED_VALUE, netsimulyzer::ORANGE_VALUE}};
+          const netsimulyzer::XYSeries::PointMode mark[2][3] = {
+            {netsimulyzer::XYSeries::Disk, netsimulyzer::XYSeries::CrossSquare, netsimulyzer::XYSeries::Star},
+            {netsimulyzer::XYSeries::Circle, netsimulyzer::XYSeries::Square, netsimulyzer::XYSeries::Triangle}};
+          const bool step[TS_N] = {false, false, false, false, false, true, true, true, true, true, true};
           for (uint32_t k = 0; k < n; ++k)
             {
               g_ts.p[k].ns.resize (TS_N);
@@ -1333,6 +1337,17 @@ main (int argc, char *argv[])
                       std::ostringstream nm;
                       nm << "P" << k << " " << names[cdef.series[j]];
                       Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, nm.str (), pal[k % 2][j % 3]);
+                      // The viewer draws every series as a thin solid line (no width or dash
+                      // option), so series are told apart by point markers: shape per variable,
+                      // filled/solid shape for P0 and outline shape for P1. Counters are drawn
+                      // as steps.
+                      xs->SetAttribute ("PointMode", EnumValue (mark[k % 2][j % 3]));
+                      xs->SetAttribute ("PointColor", netsimulyzer::OptionalValue<netsimulyzer::Color3> (
+                                                        pal[k % 2][j % 3].Get ()));
+                      if (step[cdef.series[j]])
+                        {
+                          xs->SetAttribute ("Connection", EnumValue (netsimulyzer::XYSeries::StepFloor));
+                        }
                       g_ts.p[k].ns[cdef.series[j]] = xs;
                       coll->Add (xs);
                     }

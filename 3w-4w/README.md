@@ -17,6 +17,7 @@
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `../scratch/mpquic-sched-lab.cc` | 새 실험 프로그램(프로파일·시나리오 CLI, `summary.csv`·`events.csv`). 변경 내용은 `CHANGES.md` |
+| `plot_timeseries.py` | `timeseries.csv`를 4단 그림(PNG)으로 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
 | `CHANGES.md` | 3w-4w 코드 변경 기록(Task 1~6) |
@@ -54,6 +55,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 
 - 실행마다 경로별 cwnd, ssthresh, in-flight, RTT 표본, 코드 SRTT와 EWMA SRTT, 혼잡 상태, TLP·RTO 횟수, 손실 감지 타이머 상태, 송·수신 바이트, 재전송 바이트, 병목 드롭을 0.1 s마다 기록한다(`--tsInterval`, `--tsLog=0`이면 끔). 열 설명은 `CHANGES.md`의 "시계열 추적".
 - `--netsim`이면 NetSimulyzer 그래프 4개, `--anim`이면 NetAnim 노드 카운터 7개(Stats 탭)로도 볼 수 있다.
+- 두꺼운 선·실선/점선으로 구분한 그림: `python3 plot_timeseries.py <실행 폴더>` → `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
 
 ### 시각화 옵션
 

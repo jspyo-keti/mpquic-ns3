@@ -1389,3 +1389,43 @@ index 6fdb8e4..34588e7 100644
    g_nsLinks.clear ();
    delete anim;
 ```
+
+## 시계열 그래프 선 구분 (브랜치 feat/w3-ts-style)
+
+- NetSimulyzer 뷰어는 그래프 선을 모두 가는 실선으로 그린다. JSON에 선 두께·점선 항목이 없어 프로그램 쪽에서 바꿀 수 없다. 그래서 시계열 그래프 4개의 계열마다 점 모양을 다르게 줬다. 변수마다 모양이 다르고(첫째 원, 둘째 사각, 셋째 별/삼각), P0는 채운 모양·P1은 테두리 모양이다. 횟수·누적 값(재전송, 드롭, TLP, RTO, 타이머)은 계단선(`StepFloor`)으로 그린다.
+- 두껍고 선 모양이 다른 그림은 `3w-4w/plot_timeseries.py <실행 폴더>`로 만든다(`timeseries.png`). 선 두께 2.6, P0 실선·P1 점선, 변수마다 색과 표식, `events.csv`로 단절 구간(회색)·열화 구간(주황)을 칠한다.
+- 결과 같음 확인: ho_fade 기본 인자 fct 13.6299541, rx 트레이스 동일.
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 34588e7..6b604d8 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -1319,4 +1319,8 @@ main (int argc, char *argv[])
+             {netsimulyzer::BLUE_VALUE, netsimulyzer::DARK_BLUE_VALUE, netsimulyzer::GREEN_VALUE},
+             {netsimulyzer::RED_VALUE, netsimulyzer::DARK_RED_VALUE, netsimulyzer::ORANGE_VALUE}};
++          const netsimulyzer::XYSeries::PointMode mark[2][3] = {
++            {netsimulyzer::XYSeries::Disk, netsimulyzer::XYSeries::CrossSquare, netsimulyzer::XYSeries::Star},
++            {netsimulyzer::XYSeries::Circle, netsimulyzer::XYSeries::Square, netsimulyzer::XYSeries::Triangle}};
++          const bool step[TS_N] = {false, false, false, false, false, true, true, true, true, true, true};
+           for (uint32_t k = 0; k < n; ++k)
+             {
+@@ -1334,4 +1338,15 @@ main (int argc, char *argv[])
+                       nm << "P" << k << " " << names[cdef.series[j]];
+                       Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, nm.str (), pal[k % 2][j % 3]);
++                      // The viewer draws every series as a thin solid line (no width or dash
++                      // option), so series are told apart by point markers: shape per variable,
++                      // filled/solid shape for P0 and outline shape for P1. Counters are drawn
++                      // as steps.
++                      xs->SetAttribute ("PointMode", EnumValue (mark[k % 2][j % 3]));
++                      xs->SetAttribute ("PointColor", netsimulyzer::OptionalValue<netsimulyzer::Color3> (
++                                                        pal[k % 2][j % 3].Get ()));
++                      if (step[cdef.series[j]])
++                        {
++                          xs->SetAttribute ("Connection", EnumValue (netsimulyzer::XYSeries::StepFloor));
++                        }
+                       g_ts.p[k].ns[cdef.series[j]] = xs;
+                       coll->Add (xs);
+```
