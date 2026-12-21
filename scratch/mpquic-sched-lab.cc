@@ -280,6 +280,106 @@ ScheduleLinkState (double tApp, uint32_t k, LinkState s, std::string label)
   Simulator::Schedule (at - Simulator::Now (), &ApplyLinkState, k, s, label);
 }
 
+// ---- scenarios (design 4.1-4.4) ----
+static std::vector<LinkState> g_normal;   // initial (normal) state of every path
+static double g_maxSimTime = 60.0;
+
+struct ScenarioEvent
+{
+  double tApp;
+  uint32_t k;
+  LinkState s;
+  std::string label;
+};
+
+// ho_fade P0 stage i = 0..3 (design 4.1). Stage 2 is also the ho_long P0
+// degradation, stage 3 the ho_mbb_emul P0 degradation.
+static LinkState
+FadeStage (const std::string &profile, uint32_t i)
+{
+  static const LinkState wifi5g[4] = {{18, 15, 0.005, false}, {10, 35, 0.02, false},
+                                      {4, 70, 0.05, false}, {1, 120, 0.12, false}};
+  static const LinkState drone[4] = {{14, 20, 0.01, false}, {7, 45, 0.03, false},
+                                     {2, 80, 0.08, false}, {0.5, 120, 0.15, false}};
+  return (profile == "wifi5g") ? wifi5g[i] : drone[i];
+}
+
+static LinkState
+WithCut (LinkState s, bool cut)
+{
+  s.cut = cut;
+  return s;
+}
+
+// Schedules the link events of one scenario (app times). Events at or after
+// maxSimTime are never applied; they are listed in one stderr warning line.
+void
+ScheduleScenario (const std::string &scenario, const std::string &profile, double hoStart, double hoDur)
+{
+  std::vector<ScenarioEvent> ev;
+  const LinkState p0 = g_normal[0];
+  const LinkState p1 = g_normal[1];
+  if (scenario == "none")
+    {
+    }
+  else if (scenario == "ho_fade")
+    {
+      for (uint32_t i = 0; i < 4; ++i)
+        {
+          std::ostringstream label;
+          label << "fade_stage" << i;
+          ev.push_back ({hoStart + i * hoDur / 4, 0, FadeStage (profile, i), label.str ()});
+        }
+      ev.push_back ({hoStart + hoDur + 3, 0, p0, "fade_recover"});
+    }
+  else if (scenario == "ho_blackout")
+    {
+      ev.push_back ({hoStart, 0, WithCut (p0, true), "blackout_cut"});
+      ev.push_back ({hoStart + hoDur, 0, p0, "blackout_recover"});
+    }
+  else if (scenario == "ho_mbb_emul")
+    {
+      LinkState weak = {1, 100, p1.loss, false};
+      LinkState p0Fade = FadeStage (profile, 3);
+      ev.push_back ({0.0, 1, weak, "mbb_p1_weak"});
+      ev.push_back ({hoStart, 1, p1, "mbb_p1_up"});
+      ev.push_back ({hoStart + hoDur, 0, p0Fade, "mbb_p0_degrade"});
+      ev.push_back ({hoStart + hoDur + 1, 0, WithCut (p0Fade, true), "mbb_p0_cut"});
+    }
+  else if (scenario == "ho_long")
+    {
+      LinkState p0Out = FadeStage (profile, 2);
+      LinkState p1Shield = (profile == "wifi5g") ? LinkState {2.5, 72, 0.06, false}
+                                                 : LinkState {2, 90, 0.06, false};
+      ev.push_back ({hoStart, 0, p0Out, "long_p0_degrade"});
+      ev.push_back ({hoStart + 10, 0, WithCut (p0Out, true), "long_p0_cut"});
+      ev.push_back ({hoStart + 10 + hoDur, 0, p0Out, "long_p0_recover"});
+      ev.push_back ({hoStart + 20, 1, p1Shield, "long_p1_shield"});
+      ev.push_back ({hoStart + 20, 0, p0, "long_p0_return"});
+    }
+  else
+    {
+      NS_FATAL_ERROR ("Unknown --scenario '" << scenario
+                      << "' (expected none | ho_fade | ho_blackout | ho_mbb_emul | ho_long)");
+    }
+
+  std::ostringstream dropped;
+  for (const ScenarioEvent &e : ev)
+    {
+      if (e.tApp >= g_maxSimTime)
+        {
+          dropped << " " << e.label << "@" << e.tApp;
+          continue;
+        }
+      ScheduleLinkState (e.tApp, e.k, e.s, e.label);
+    }
+  if (!dropped.str ().empty ())
+    {
+      std::cerr << "warning: events at or after maxSimTime " << g_maxSimTime
+                << " s are not applied:" << dropped.str () << std::endl;
+    }
+}
+
 // ---- run state ----
 static uint64_t g_dataSize = 0;
 static uint64_t g_rxBytes = 0;
@@ -349,10 +449,10 @@ main (int argc, char *argv[])
   std::chrono::steady_clock::time_point wallStart = std::chrono::steady_clock::now ();
 
   std::string profile = "wifi5g";
-  std::string scenario = "none";   // Task 3 switches the default to ho_fade (design 6.1)
-  double hoStart = -1.0;          // scenario dependent; none: 2.0
-  double hoDur = 2.0;
-  int64_t dataSize = -1;          // -1 = profile default
+  std::string scenario = "ho_fade";
+  double hoStart = -1.0;          // -1 = scenario default (ho_long 5.0, others 2.0)
+  double hoDur = -1.0;            // -1 = scenario default (2.0)
+  int64_t dataSize = -1;          // -1 = profile/scenario default
   double maxSimTime = 60.0;
   double commStart = 1.0;
   int schedulerType = MpQuicScheduler::ROUND_ROBIN;
@@ -369,10 +469,10 @@ main (int argc, char *argv[])
 
   CommandLine cmd;
   cmd.AddValue ("profile", "link profile: wifi5g | drone", profile);
-  cmd.AddValue ("scenario", "scenario: none", scenario);
-  cmd.AddValue ("hoStart", "first event app time (s); default per scenario (2.0)", hoStart);
-  cmd.AddValue ("hoDur", "handover duration (s)", hoDur);
-  cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited, -1 = profile default", dataSize);
+  cmd.AddValue ("scenario", "scenario: none | ho_fade | ho_blackout | ho_mbb_emul | ho_long", scenario);
+  cmd.AddValue ("hoStart", "first event app time (s); -1 = per scenario (ho_long 5.0, others 2.0)", hoStart);
+  cmd.AddValue ("hoDur", "handover duration (s); -1 = per scenario (2.0)", hoDur);
+  cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited, -1 = profile/scenario default", dataSize);
   cmd.AddValue ("maxSimTime", "app-time limit (s)", maxSimTime);
   cmd.AddValue ("commStart", "client app start, simulation time (s) = app time 0", commStart);
   cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo)", schedulerType);
@@ -384,13 +484,13 @@ main (int argc, char *argv[])
   cmd.Parse (argc, argv);
 
   std::vector<PathSpec> spec = MakeProfile (profile);
-  if (scenario != "none")
-    {
-      NS_FATAL_ERROR ("Unknown --scenario '" << scenario << "' (expected none)");
-    }
   if (hoStart < 0)
     {
-      hoStart = 2.0;
+      hoStart = (scenario == "ho_long") ? 5.0 : 2.0;
+    }
+  if (hoDur < 0)
+    {
+      hoDur = 2.0;
     }
   if (dataSize < -1)
     {
@@ -398,13 +498,21 @@ main (int argc, char *argv[])
     }
   if (dataSize == -1)
     {
-      dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
+      if (scenario == "ho_long")
+        {
+          dataSize = (profile == "wifi5g") ? 75000000 : 60000000;
+        }
+      else
+        {
+          dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
+        }
     }
   if (maxSimTime <= 0 || commStart < 0)
     {
       NS_FATAL_ERROR ("--maxSimTime must be > 0 and --commStart >= 0");
     }
   g_commStart = commStart;
+  g_maxSimTime = maxSimTime;
   g_dataSize = static_cast<uint64_t> (dataSize);
 
   Time::SetResolution (Time::NS);
@@ -467,6 +575,8 @@ main (int argc, char *argv[])
     {
       ApplyLinkState (k, init[k], "init");
     }
+  g_normal = init;
+  ScheduleScenario (scenario, profile, hoStart, hoDur);
 
   double stopTime = commStart + maxSimTime;
   uint16_t port = 9;

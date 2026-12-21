@@ -82,3 +82,86 @@ QUIC 설정(`Config::SetDefault` 버퍼 4개 40,000,000, `EnableMultipath`, `CcT
 - `--dataSize`: `-1`(CLI 기본값)만 프로파일 기본값. `-1`보다 작은 음수는 `NS_FATAL_ERROR`.
 - `#include <algorithm>`, `<iomanip>`, `<map>` 추가.
 - `--scenario` 기본값 줄에 Task 3에서 `ho_fade`로 바꾼다는 주석(설계 6.1).
+
+## Task 3: 시나리오 `ho_fade`, `ho_blackout`, `ho_mbb_emul`, `ho_long`
+
+### `scratch/mpquic-sched-lab.cc` 추가 구조
+
+- `ScheduleScenario (scenario, profile, hoStart, hoDur)`: 시나리오 이벤트 목록(앱 시각, 경로, `LinkState`, 라벨)을 만들고 Task 2의 `ScheduleLinkState`로 예약한다. `none`은 이벤트 없음. 그 밖의 이름은 `NS_FATAL_ERROR`.
+- `FadeStage (profile, i)`: 설계 4.1절 P0 열화 단계 i = 0..3. wifi5g {18/15/0.005, 10/35/0.02, 4/70/0.05, 1/120/0.12}, drone {14/20/0.01, 7/45/0.03, 2/80/0.08, 0.5/120/0.15} (Mbps / 편도 ms / 패킷 손실률, 데이터 방향).
+- `g_normal`: 경로별 정상값 = 초기 상태(`init`). 복구·복귀 이벤트가 쓴다. `g_maxSimTime`: 종료 시각 확인용.
+- `WithCut (s, cut)`: 같은 값에 `cut`만 바꾼 상태.
+
+| 시나리오 | 이벤트 (앱 시각, 라벨) |
+|---|---|
+| `ho_fade` | `hoStart + i·hoDur/4` P0 `fade_stage<i>` (i = 0..3) → `hoStart + hoDur + 3` P0 정상값 `fade_recover` |
+| `ho_blackout` | `hoStart` P0 정상값 + cut `blackout_cut` → `hoStart + hoDur` P0 정상값 `blackout_recover` |
+| `ho_mbb_emul` | 0 P1 {1 Mbps, 100 ms, 프로파일 P1 손실} `mbb_p1_weak` → `hoStart` P1 정상값 `mbb_p1_up` → `hoStart + hoDur` P0 단계 3 `mbb_p0_degrade` → `hoStart + hoDur + 1` P0 단계 3 + cut `mbb_p0_cut` (복구 없음) |
+| `ho_long` | `hoStart` P0 단계 2 `long_p0_degrade` → `hoStart + 10` P0 단계 2 + cut `long_p0_cut` → `hoStart + 10 + hoDur` P0 단계 2 `long_p0_recover` → `hoStart + 20` P1 차폐(wifi5g 2.5/72/0.06, drone 2/90/0.06) `long_p1_shield` + P0 정상값 `long_p0_return` |
+
+- 단절 이벤트의 대역폭·지연은 그 시점 값을 그대로 두고 `cut=1`만 켠다(`events.csv`에 그 값으로 남음).
+- `hoStart + 10 + hoDur`의 P0 복구값(단계 2, 아직 실외)은 계획이 정한 값이다(설계 문서에 없음).
+- 종료 시각 확인: 앱 시각이 `maxSimTime` 이상인 이벤트는 예약하지 않고, 그런 이벤트가 있으면 stderr에 한 줄 경고(`warning: events at or after maxSimTime <T> s are not applied: <label>@<t> ...`)를 쓴다. 오류로 끝내지 않는다.
+
+### `main` 변경 (diff)
+
+```diff
+-  std::string scenario = "none";   // Task 3 switches the default to ho_fade (design 6.1)
+-  double hoStart = -1.0;          // scenario dependent; none: 2.0
+-  double hoDur = 2.0;
+-  int64_t dataSize = -1;          // -1 = profile default
++  std::string scenario = "ho_fade";
++  double hoStart = -1.0;          // -1 = scenario default (ho_long 5.0, others 2.0)
++  double hoDur = -1.0;            // -1 = scenario default (2.0)
++  int64_t dataSize = -1;          // -1 = profile/scenario default
+...
+-  if (scenario != "none")
+-    {
+-      NS_FATAL_ERROR ("Unknown --scenario '" << scenario << "' (expected none)");
+-    }
+-  if (hoStart < 0)
+-    {
+-      hoStart = 2.0;
+-    }
++  if (hoStart < 0)
++    {
++      hoStart = (scenario == "ho_long") ? 5.0 : 2.0;
++    }
++  if (hoDur < 0)
++    {
++      hoDur = 2.0;
++    }
+...
+-      dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
++      if (scenario == "ho_long")
++        {
++          dataSize = (profile == "wifi5g") ? 75000000 : 60000000;
++        }
++      else
++        {
++          dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
++        }
+...
++  g_maxSimTime = maxSimTime;
+...
++  g_normal = init;
++  ScheduleScenario (scenario, profile, hoStart, hoDur);
+```
+
+- CLI 도움말: `--scenario`에 다섯 이름, `--hoStart`·`--hoDur`·`--dataSize`에 `-1` = 시나리오별 기본값을 적었다.
+- `hoStart`·`hoDur`는 CLI 기본값 `-1`(음수)이면 시나리오 기본값으로 채운다. `summary.csv`의 `ho_start_s`·`ho_dur_s`는 채운 뒤의 실제 값이다.
+- Task 1의 "`none`만 받음" 검사는 없앴다. 시나리오 이름 검사는 `ScheduleScenario`가 한다.
+
+### 첫 확인 결과 (seed 1, MinRTT, not a baseline)
+
+wifi5g, `--SchedulerType=1 --Seed=1`. 한 번씩만 돌린 값이라 기준선이 아니다.
+
+| 실행 | maxSimTime | completed | rx_bytes | last_rx_s |
+|---|---|---|---|---|
+| `ho_fade` | 15 | 1 | 25000000 | 13.6299541 |
+| `ho_blackout` | 15 | 0 | 3796674 | 1.99987516 |
+| `ho_mbb_emul` | 15 | 0 | 10588418 | 4.84135492 |
+| `ho_long` | 40 | 0 | 17898606 | 15.1561221 |
+| `ho_blackout --hoStart=3 --hoDur=0.5` | 15 | 0 | 4920202 | 2.99809652 |
+
+- `ho_blackout`·`ho_mbb_emul`의 `completed=0`은 설계 4.2·4.3절 예상과 같다(P0 단절 뒤 수신이 멈춤). `ho_long`도 `long_p0_cut`(15 s) 직후 수신이 멈췄다(설계 4.4절 예상: t=15 s 단절에 bug 6). 우회하지 않았다.
