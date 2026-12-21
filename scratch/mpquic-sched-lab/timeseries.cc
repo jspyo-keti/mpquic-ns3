@@ -2,6 +2,7 @@
 #include "timeseries.h"
 #include "link-state.h"
 #include "visual.h"
+#include "ns3/traffic-control-module.h"
 // mpquic-bulk-send-application.h reuses bulk-send's include guard
 #undef BULK_SEND_APPLICATION_H
 #include "ns3/mpquic-bulk-send-application.h"
@@ -33,8 +34,12 @@ struct TsPath
   double rttvar = 0;
   uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
   uint64_t retxFrames = 0;
-  uint64_t dropData = 0;   // packets dropped on the bottleneck, data direction (router B rx)
-  uint64_t dropAck = 0;    // packets dropped on the bottleneck, ACK direction (router A rx)
+  uint64_t dropData = 0;   // link loss/cut drops, data direction (router B rx error model)
+  uint64_t dropAck = 0;    // link loss/cut drops, ACK direction (router A rx error model)
+  uint64_t qdropData = 0;  // queue drops at router A (queue disc FqCoDel + device queue), data direction
+  uint64_t qdropAck = 0;   // queue drops at router B, ACK direction
+  uint64_t lastTx = 0;     // FlowMonitor bytes at the previous sample (for per-interval rates)
+  uint64_t lastRx = 0;
   std::vector<Ptr<netsimulyzer::XYSeries> > ns;   // NetSimulyzer series of this path
 };
 
@@ -59,8 +64,9 @@ static TsState g_ts;
 // One chart (NetSimulyzer collection / NetAnim counter) per variable, P0 and P1 in each.
 enum TsSeries
 {
-  TS_TX, TS_RX, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA, TS_RETX_B, TS_RETX_N,
-  TS_LOST_MARKED, TS_DROP_DATA, TS_DROP_ACK, TS_TLP, TS_RTO, TS_ALARM, TS_STATE, TS_N
+  TS_TX, TS_RX, TS_TX_RATE, TS_RX_RATE, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA,
+  TS_RETX_B, TS_RETX_N, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
+  TS_STATE, TS_N
 };
 struct TsVarDef
 {
@@ -71,6 +77,8 @@ struct TsVarDef
 static const TsVarDef g_tsVar[TS_N] = {
   {"Sent bytes per path, data direction (MB, cumulative)", "tx MB", false},
   {"Received bytes per path, data direction (MB, cumulative)", "rx MB", false},
+  {"Sent per interval per path, data direction (Mb/s)", "tx Mb/s", false},
+  {"Received per interval per path, data direction (Mb/s)", "rx Mb/s", false},
   {"Congestion window per path (KB)", "cwnd KB", false},
   {"Bytes in flight per path (KB)", "in-flight KB", false},
   {"RTT sample per path (ms)", "RTT sample ms", false},
@@ -78,9 +86,10 @@ static const TsVarDef g_tsVar[TS_N] = {
   {"SRTT recomputed as EWMA of RTT samples per path (ms)", "SRTT EWMA ms", false},
   {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
   {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
-  {"Bytes marked lost by the sender, not yet acked per path (KB)", "lost marked KB", true},
-  {"Bottleneck drops, data direction, per path (packets, cumulative)", "drops data", true},
-  {"Bottleneck drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
+  {"Link loss/cut drops, data direction, per path (packets, cumulative)", "drops data", true},
+  {"Link loss/cut drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
+  {"Queue drops at router A, data direction, per path (packets, cumulative)", "queue drops data", true},
+  {"Queue drops at router B, ACK direction, per path (packets, cumulative)", "queue drops ACK", true},
   {"TLP count per path", "TLP count", true},
   {"RTO count per path", "RTO count", true},
   {"Loss-detection alarm running per path (1 = running)", "alarm running", true},
@@ -113,6 +122,24 @@ TsDrop (uint32_t k, bool data, Ptr<const Packet>)
   if (k < g_ts.p.size ())
     {
       (data ? g_ts.p[k].dropData : g_ts.p[k].dropAck)++;
+    }
+}
+
+static void
+TsQueueDiscDrop (uint32_t k, bool data, Ptr<const QueueDiscItem>)
+{
+  if (k < g_ts.p.size ())
+    {
+      (data ? g_ts.p[k].qdropData : g_ts.p[k].qdropAck)++;
+    }
+}
+
+static void
+TsDevQueueDrop (uint32_t k, bool data, Ptr<const Packet>)
+{
+  if (k < g_ts.p.size ())
+    {
+      (data ? g_ts.p[k].qdropData : g_ts.p[k].qdropAck)++;
     }
 }
 
@@ -203,14 +230,17 @@ TsSample ()
           double cwnd = tcb->m_cWnd.Get ();
           // The tx buffer gets the sent list of path k only when the subflow becomes Active
           // (QuicSocketTxBuffer::AddSentList); reading it earlier indexes past the end
-          // (crashed ho_mbb_emul, where P1 validates late). Until then in-flight/lost are 0.
+          // (crashed ho_mbb_emul, where P1 validates late). Until then in-flight is 0.
           bool hasSentList = sf[k]->m_subflowState.Get () == MpQuicSubFlow::Active;
           double inflight = hasSentList ? txb->BytesInFlight (k) : 0;
           double rtt = tcb->m_lastRtt.Get ().GetSeconds () * 1000.0;
           double srttCode = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
           bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();
-          double lostMarked = hasSentList ? txb->GetLost (k) : 0;   // read-only loop over the sent list
           int state = static_cast<int> (sf[k]->m_subflowState.Get ());
+          double txRate = (tx[k] - tp.lastTx) * 8.0 / g_ts.interval / 1e6;
+          double rxRate = (rx[k] - tp.lastRx) * 8.0 / g_ts.interval / 1e6;
+          tp.lastTx = tx[k];
+          tp.lastRx = rx[k];
           g_ts.out << tApp << "," << k << "," << static_cast<int> (sf[k]->m_subflowState.Get ()) << ","
                    << cwnd << "," << tcb->m_ssThresh.Get () << "," << inflight << "," << rtt << ","
                    << srttCode << "," << tcb->m_rttVar.GetSeconds () * 1000.0 << ","
@@ -218,10 +248,13 @@ TsSample ()
                    << static_cast<int> (tcb->m_congState.Get ()) << "," << tcb->m_tlpCount << ","
                    << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
                    << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
-                   << tp.dropData << "," << tp.dropAck << "," << lostMarked << "\n";
+                   << tp.dropData << "," << tp.dropAck << "," << txRate << "," << rxRate << "," << tp.qdropData << ","
+                   << tp.qdropAck << "\n";
           double v[TS_N];
           v[TS_TX] = tx[k] / 1e6;
           v[TS_RX] = rx[k] / 1e6;
+          v[TS_TX_RATE] = txRate;
+          v[TS_RX_RATE] = rxRate;
           v[TS_CWND] = cwnd / 1000.0;
           v[TS_INFLIGHT] = inflight / 1000.0;
           v[TS_RTT] = rtt;
@@ -229,9 +262,10 @@ TsSample ()
           v[TS_SRTT_EWMA] = tp.srtt < 0 ? 0 : tp.srtt;
           v[TS_RETX_B] = tp.retxBytes / 1000.0;
           v[TS_RETX_N] = tp.retxFrames;
-          v[TS_LOST_MARKED] = lostMarked / 1000.0;
           v[TS_DROP_DATA] = tp.dropData;
           v[TS_DROP_ACK] = tp.dropAck;
+          v[TS_QDROP_DATA] = tp.qdropData;
+          v[TS_QDROP_ACK] = tp.qdropAck;
           v[TS_TLP] = tcb->m_tlpCount;
           v[TS_RTO] = tcb->m_rtoCount;
           v[TS_ALARM] = alarm ? 1 : 0;
@@ -278,11 +312,27 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.out << std::setprecision (9);
   g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
               "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
-              "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,lost_marked_B\n";
+              "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
+                "qdrop_data_pkts,qdrop_ack_pkts\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
       (*paths)[k].neck.Get (0)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, false));
+      // Queue drops: root queue disc (FqCoDel, installed by Ipv4AddressHelper) and the device
+      // queue below it, at router A (data direction) and router B (ACK direction).
+      for (uint32_t side = 0; side < 2; ++side)
+        {
+          Ptr<NetDevice> dev = (*paths)[k].neck.Get (side);
+          bool data = (side == 0);
+          Ptr<TrafficControlLayer> tc = dev->GetNode ()->GetObject<TrafficControlLayer> ();
+          Ptr<QueueDisc> qd = tc ? tc->GetRootQueueDiscOnDevice (dev) : 0;
+          if (qd)
+            {
+              qd->TraceConnectWithoutContext ("Drop", MakeBoundCallback (&TsQueueDiscDrop, k, data));
+            }
+          Ptr<PointToPointNetDevice> p2p = DynamicCast<PointToPointNetDevice> (dev);
+          p2p->GetQueue ()->TraceConnectWithoutContext ("Drop", MakeBoundCallback (&TsDevQueueDrop, k, data));
+        }
     }
   cli->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("SendOutgoing", MakeCallback (&TsClientTx));
 
@@ -321,6 +371,13 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
               g_ts.p[k].ns[j] = xs;
               coll->Add (xs);
             }
+        }
+      Ptr<netsimulyzer::SeriesCollection> cmp = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+      cmp->SetAttribute ("Name", StringValue ("SRTT per path: code value vs EWMA (ms)"));
+      for (uint32_t k = 0; k < n; ++k)
+        {
+          cmp->Add (g_ts.p[k].ns[TS_SRTT_CODE]);
+          cmp->Add (g_ts.p[k].ns[TS_SRTT_EWMA]);
         }
     }
   if (anim)

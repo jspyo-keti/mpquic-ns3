@@ -27,16 +27,20 @@ PATH_MARK = {0: "o", 1: "s", 2: "^", 3: "D"}
 VARS = [
     ("tx_bytes", "tx_bytes", 1e-6, "MB", "Sent bytes, data direction (cumulative)", False),
     ("rx_bytes", "rx_bytes", 1e-6, "MB", "Received bytes, data direction (cumulative)", False),
+    ("tx_rate", "tx_rate_mbps", 1, "Mb/s", "Sent per interval, data direction", False),
+    ("rx_rate", "rx_rate_mbps", 1, "Mb/s", "Received per interval, data direction", False),
     ("cwnd", "cwnd_B", 1e-3, "KB", "Congestion window", False),
     ("inflight", "inflight_B", 1e-3, "KB", "Bytes in flight", False),
     ("rtt_sample", "rtt_last_ms", 1, "ms", "RTT sample", False),
     ("srtt_code", "srtt_code_ms", 1, "ms", "SRTT used by the code (integer-division bug)", False),
     ("srtt_ewma", "srtt_ewma_ms", 1, "ms", "SRTT recomputed as EWMA of RTT samples", False),
+    ("srtt_compare", ["srtt_code_ms", "srtt_ewma_ms"], 1, "ms", "SRTT: code value (thin) vs EWMA (thick)", False),
     ("retx_bytes", "retx_bytes", 1e-3, "KB", "Retransmitted STREAM bytes (cumulative)", True),
     ("retx_frames", "retx_frames", 1, "frames", "Retransmitted STREAM frames (cumulative)", True),
-    ("lost_marked", "lost_marked_B", 1e-3, "KB", "Bytes marked lost by the sender, not yet acked", True),
-    ("drops_data", "drop_data_pkts", 1, "packets", "Bottleneck drops, data direction (cumulative)", True),
-    ("drops_ack", "drop_ack_pkts", 1, "packets", "Bottleneck drops, ACK direction (cumulative)", True),
+    ("drops_data", "drop_data_pkts", 1, "packets", "Link loss/cut drops, data direction (cumulative)", True),
+    ("drops_ack", "drop_ack_pkts", 1, "packets", "Link loss/cut drops, ACK direction (cumulative)", True),
+    ("qdrops_data", "qdrop_data_pkts", 1, "packets", "Queue drops at router A, data direction (cumulative)", True),
+    ("qdrops_ack", "qdrop_ack_pkts", 1, "packets", "Queue drops at router B, ACK direction (cumulative)", True),
     ("tlp_count", "tlp_count", 1, "count", "TLP count", True),
     ("rto_count", "rto_count", 1, "count", "RTO count", True),
     ("alarm_running", "alarm_running", 1, "1 = running", "Loss-detection alarm running", True),
@@ -62,7 +66,13 @@ def shade_events(ax, ev, tmax):
 def draw(ax, ts, ev, tmax, var, every):
     _, col, scale, ylabel, title, step = var
     shade_events(ax, ev, tmax)
-    if col not in ts.columns:
+    if isinstance(col, list):
+        # comparison: first column thin, second thick, same path color
+        for k, g in ts.groupby("path"):
+            for c, lw, lab in ((col[0], 1.2, "code"), (col[1], LW, "EWMA")):
+                ax.plot(g["t_app_s"], g[c] * scale, color=PATH_COLOR.get(k, "k"), lw=lw,
+                        ls=PATH_STYLE.get(k, "-"), label="P%d %s" % (k, lab))
+    elif col not in ts.columns:
         ax.text(0.5, 0.5, "no column %s" % col, transform=ax.transAxes, ha="center")
     else:
         for k, g in ts.groupby("path"):
