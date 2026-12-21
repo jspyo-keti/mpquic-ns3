@@ -75,15 +75,15 @@
   - `summary.csv` (헤더 + 1줄): `profile,scenario,scheduler_id,seed,ho_start_s,ho_dur_s,data_size,max_sim_time_s,comm_start_s,completed,fct_s,rx_bytes,last_rx_s,avg_thr_mbps,p0_rx_bytes,p1_rx_bytes,sim_wall_s`. 경로가 N개면 `p<k>_rx_bytes`를 k = 0..N−1로 늘린다. `fct_s`는 미완료면 빈칸.
   - `scheduler<N>-rx.txt`: 1~2주차와 같은 6열(flowId, t, rxBytes, rxPackets, lastDelay_ms, avgThr_Mbps)을 50 ms마다 경로별 데이터 flow로. 옆에 `scheduler<N>-paths.txt`(`path flowId`)를 쓴다.
 
-- [ ] **1-1** 1~2주차 프로그램의 QUIC 설정(`Config::SetDefault` 버퍼 4개, `EnableMultipath`, `CcType`, `SocketType`, 스케줄러 속성 5개)을 그대로 옮기고, 위 구조체·함수로 토폴로지를 만든다. 교차 트래픽 노드는 넣지 않는다.
-- [ ] **1-2** 빌드: `docker exec mpquic-ho bash -lc 'cd /workspace/mpquic && ./waf build 2>&1 | tail -3'` → `'build' finished successfully`
-- [ ] **1-3** 확인 실행 (MinRTT, seed 1):
+- [x] **1-1** 1~2주차 프로그램의 QUIC 설정(`Config::SetDefault` 버퍼 4개, `EnableMultipath`, `CcType`, `SocketType`, 스케줄러 속성 5개)을 그대로 옮기고, 위 구조체·함수로 토폴로지를 만든다. 교차 트래픽 노드는 넣지 않는다. — ✅ `010dbfd`
+- [x] **1-2** 빌드: `docker exec mpquic-ho bash -lc 'cd /workspace/mpquic && ./waf build 2>&1 | tail -3'` → `'build' finished successfully` — ✅ 현재 빌드도 성공(파일 분리 뒤 `build/scratch/mpquic-sched-lab/mpquic-sched-lab`)
+- [x] **1-3** 확인 실행 (MinRTT, seed 1): — ✅ 재확인 2026-12-21: rc 0, completed 1, p0 20,879,615 / p1 5,603,167 B, avg 9.70 Mbps, paths.txt 경로 0 → flow 1, 경로 1 → flow 3
   `cd /tmp/lab-t1 && LD_LIBRARY_PATH=/workspace/mpquic/build/lib /workspace/mpquic/build/scratch/mpquic-sched-lab --profile=wifi5g --scenario=none --SchedulerType=1 --Seed=1`
   통과 기준: 종료 코드 0, `summary.csv`의 `completed=1`, `p0_rx_bytes`와 `p1_rx_bytes` 모두 0보다 큼, `avg_thr_mbps` ≤ 40(두 경로 합), `scheduler1-paths.txt`에 경로 0·1이 각각 하나의 flow로 나옴
-- [ ] **1-4** `--profile=drone`으로 같은 확인. `avg_thr_mbps` ≤ 32
-- [ ] **1-5** 미완료 경로 확인: `--dataSize=200000000 --maxSimTime=5` → `completed=0`, `fct_s` 빈칸, `rx_bytes` > 0, 종료 코드 0, 시뮬레이션이 앱 시각 5 s에 끝남
-- [ ] **1-6** 잘못된 값 확인: `--profile=lte` → 0이 아닌 종료 코드와 오류 메시지
-- [ ] **1-7** `CHANGES.md` 작성 → 사용자 검토 → 커밋 `3w-4w: mpquic-sched-lab topology, apps and run summary (scenario none)`
+- [x] **1-4** `--profile=drone`으로 같은 확인. `avg_thr_mbps` ≤ 32 — ✅ 재확인: rc 0, completed 1, avg 11.95 Mbps
+- [x] **1-5** 미완료 경로 확인: `--dataSize=200000000 --maxSimTime=5` → `completed=0`, `fct_s` 빈칸, `rx_bytes` > 0, 종료 코드 0, 시뮬레이션이 앱 시각 5 s에 끝남 — ✅ 재확인: completed 0, fct_s 빈칸, rx 14,320,050 B, rc 0, sim_end_app_s=5
+- [x] **1-6** 잘못된 값 확인: `--profile=lte` → 0이 아닌 종료 코드와 오류 메시지 — ✅ 재확인: rc 134, `Unknown --profile 'lte' (expected wifi5g | drone)`
+- [x] **1-7** `CHANGES.md` 작성 → 사용자 검토 → 커밋 `3w-4w: mpquic-sched-lab topology, apps and run summary (scenario none)` — ✅ `010dbfd`, PR #1로 머지
 
 ### Task 2: 링크 상태 적용과 이벤트 기록
 
@@ -99,12 +99,12 @@
 - `events.csv`: `t_app_s,path,label,rate_mbps,delay_ms,loss,cut` — `ApplyLinkState`가 부를 때마다 1줄. 앱 시각 0 s에 각 경로 초기 상태도 1줄씩 쓴다.
 - `void ScheduleLinkState (double tApp, uint32_t k, LinkState s, std::string label)` — 시뮬레이션 시각 `commStart + tApp`에 `ApplyLinkState` 예약
 
-- [ ] **2-1** 구현. 초기 링크 설정도 `ApplyLinkState(k, profile 값, "init")`로 통일한다.
-- [ ] **2-2** 빌드 (Task 1-2와 같음)
-- [ ] **2-3** 재현성: 같은 인자 2회(`--scenario=none --Seed=3`)의 `summary.csv`에서 `sim_wall_s`를 뺀 값이 같다. `--Seed=4`는 `p0_rx_bytes` 또는 `fct_s`가 다르다.
-- [ ] **2-4** 스트림 독립성: 임시로 P1 손실만 0으로 바꾼 실행(디버그 인자 `--debugP1Loss=0`, 확인 뒤 지움)과 원래 실행에서, 라우터 B 장치 `PhyRxDrop` 트레이스로 본 P0 손실 시각 목록이 같다.
-- [ ] **2-5** `events.csv`에 `0,0,init,25,5,0.0005,0`과 `0,1,init,15,20,0.001,0`(wifi5g) 2줄이 있다.
-- [ ] **2-6** `CHANGES.md` → 검토 → 커밋 `3w-4w: mpquic-sched-lab link state engine and events.csv`
+- [x] **2-1** 구현. 초기 링크 설정도 `ApplyLinkState(k, profile 값, "init")`로 통일한다. — ✅ `72a6fb6`
+- [x] **2-2** 빌드 (Task 1-2와 같음)
+- [x] **2-3** 재현성: 같은 인자 2회(`--scenario=none --Seed=3`)의 `summary.csv`에서 `sim_wall_s`를 뺀 값이 같다. `--Seed=4`는 `p0_rx_bytes` 또는 `fct_s`가 다르다. — ✅ 재확인: Seed 3 두 번 summary 같음(sim_wall_s 제외), Seed 4는 fct 9.836 / p0 16,761,613(Seed 3: 10.380 / 20,437,263)
+- [x] **2-4** 스트림 독립성: 임시로 P1 손실만 0으로 바꾼 실행(디버그 인자 `--debugP1Loss=0`, 확인 뒤 지움)과 원래 실행에서, 라우터 B 장치 `PhyRxDrop` 트레이스로 본 P0 손실 시각 목록이 같다. — ✅ 재확인(임시 디버그 코드, 확인 뒤 되돌림): 시각이 아니라 "P0 라우터 B에 도착한 몇 번째 패킷이 버려졌는지"로 비교. P1 손실 0과 원래 실행에서 P0 드롭 순번이 앞 19개 모두 같음(200, 1368, 2284, 4055, ...). 시각은 P1 손실이 트래픽 흐름을 바꾸므로 달라지는 게 정상이라 기준을 순번으로 바꿈
+- [x] **2-5** `events.csv`에 `0,0,init,25,5,0.0005,0`과 `0,1,init,15,20,0.001,0`(wifi5g) 2줄이 있다. — ✅ 재확인: 두 줄 그대로
+- [x] **2-6** `CHANGES.md` → 검토 → 커밋 `3w-4w: mpquic-sched-lab link state engine and events.csv` — ✅ `72a6fb6`, `e9b4d53`, PR #1
 
 ### Task 3: 시나리오 H1~H4
 
@@ -125,12 +125,12 @@
 - `ho_long`의 `dataSize` 기본: wifi5g 75,000,000 / drone 60,000,000. `hoStart + 10 + hoDur`의 P0 복구값(단계 2, 아직 실외)은 이 계획이 정한 값이다(설계 문서에 없음). 세미나 전에 바꿀 수 있다.
 - 실행 결과에 `ho_mbb_emul`임을 남기기 위해 `summary.csv`의 `scenario` 열 값을 그대로 쓴다(이름에 `_emul`이 들어 있음).
 
-- [ ] **3-1** 구현
-- [ ] **3-2** 빌드
-- [ ] **3-3** 시나리오마다 1회(wifi5g, MinRTT, seed 1, `--maxSimTime=15`, `ho_long`만 40)를 돌려 `events.csv`의 시각·값이 위 표와 같은지 확인. 예: `ho_fade`는 P0 줄이 `2,2.5,3,3.5,7` 시각에 나온다.
-- [ ] **3-4** 인자 반영: `ho_blackout --hoStart=3 --hoDur=0.5` → P0 줄이 `3`(cut 1)과 `3.5`(cut 0)
-- [ ] **3-5** 각 실행의 `completed`, `rx_bytes`, `last_rx_s`를 표로 남긴다(통과 기준 아님. `ho_blackout`·`ho_mbb_emul`은 `completed=0`이 예상됨, 설계 문서 4.2·4.3절)
-- [ ] **3-6** `CHANGES.md` → 검토 → 커밋 `3w-4w: mpquic-sched-lab scenarios ho_fade, ho_blackout, ho_mbb_emul, ho_long`
+- [x] **3-1** 구현 — ✅ `40fdb54`
+- [x] **3-2** 빌드
+- [x] **3-3** 시나리오마다 1회(wifi5g, MinRTT, seed 1, `--maxSimTime=15`, `ho_long`만 40)를 돌려 `events.csv`의 시각·값이 위 표와 같은지 확인. 예: `ho_fade`는 P0 줄이 `2,2.5,3,3.5,7` 시각에 나온다. — ✅ 재확인: ho_fade P0 2/2.5/3/3.5/7, ho_blackout 2(cut)/4, ho_mbb_emul P1 2, P0 4/5(cut), ho_long P0 5/15(cut)/17, 25 P1 차폐 + P0 복귀
+- [x] **3-4** 인자 반영: `ho_blackout --hoStart=3 --hoDur=0.5` → P0 줄이 `3`(cut 1)과 `3.5`(cut 0) — ✅ 재확인: P0 3(cut 1), 3.5(cut 0)
+- [x] **3-5** 각 실행의 `completed`, `rx_bytes`, `last_rx_s`를 표로 남긴다(통과 기준 아님. `ho_blackout`·`ho_mbb_emul`은 `completed=0`이 예상됨, 설계 문서 4.2·4.3절) — ✅ `CHANGES.md` Task 3 표. 재확인 값도 같음(ho_fade 1/25,000,000/13.630, ho_blackout 0/3,796,674/2.000, ho_mbb_emul 0/10,588,418/4.841, ho_long 0/17,898,606/15.156)
+- [x] **3-6** `CHANGES.md` → 검토 → 커밋 `3w-4w: mpquic-sched-lab scenarios ho_fade, ho_blackout, ho_mbb_emul, ho_long` — ✅ `40fdb54`, PR #1
 
 ### Task 4: NetAnim 시각화
 
@@ -140,10 +140,10 @@
 - 노드 위치(고정): 클라이언트 (0, 50), 서버 (100, 50), 경로 k 라우터 A (30, 20+30k), B (70, 20+30k). 노드 설명: `Client`, `Server`, `P<k>-A`, `P<k>-B`.
 - 패킷 메타데이터는 끈다(파일 크기).
 
-- [ ] **4-1** 구현, 빌드
-- [ ] **4-2** `--scenario=ho_blackout --anim=anim.xml --animStart=1.5 --animStop=4.5` 실행 → `anim.xml` 생성, 크기 기록
-- [ ] **4-3** 같은 실행을 `--anim` 없이 → `summary.csv`(`sim_wall_s` 제외)가 4-2와 같다
-- [ ] **4-4** 사용자가 NetAnim으로 열어 노드 배치 확인(NetAnim 실행 환경은 사용자 쪽). 확인 결과를 `CHANGES.md`에 적고 커밋 `3w-4w: mpquic-sched-lab NetAnim option`
+- [x] **4-1** 구현, 빌드 — ✅ `2e7da9a`
+- [x] **4-2** `--scenario=ho_blackout --anim=anim.xml --animStart=1.5 --animStop=4.5` 실행 → `anim.xml` 생성, 크기 기록 — ✅ 923,827 B (`CHANGES.md` Task 4)
+- [x] **4-3** 같은 실행을 `--anim` 없이 → `summary.csv`(`sim_wall_s` 제외)가 4-2와 같다 — ✅ summary·events·rx 같음
+- [x] **4-4** 사용자가 NetAnim으로 열어 노드 배치 확인(NetAnim 실행 환경은 사용자 쪽). 확인 결과를 `CHANGES.md`에 적고 커밋 `3w-4w: mpquic-sched-lab NetAnim option` — ✅ 사용자가 WSL NetAnim으로 확인("잘나온다"). 배치는 이후 P0 위·P1 아래로 바뀜(PR #12)
 
 ### Task 5: `3w-4w/run_sweep.py`, `scenarios.json`, 단위 시험
 
@@ -159,36 +159,47 @@
 - 결과 폴더 기본: `3w-4w/results/<YYYYMMDD>_<tag>/`(지시서 6절 날짜별 폴더), `meta.json`에 커밋 해시·전체 명령(기존 기록 그대로)
 - `scenarios.json` 그룹: `w3-check` = {wifi5g, drone} × {none, ho_fade, ho_blackout, ho_mbb_emul}, `w3-sens` = ho_blackout × hoDur {0.5, 2.0, 4.0} × {wifi5g, drone}, `w4-main`·`w4-long`은 자리만 두고 세미나 뒤 채운다. 스케줄러는 1~2주차 7종, `BLambda 200`·`BVar 0`은 1~2주차 기본값.
 
-- [ ] **5-1** 시험 작성 `3w-4w/tests/test_run_sweep.py`
+- [x] **5-1** 시험 작성 `3w-4w/tests/test_run_sweep.py` — ✅ `0843b4a`
   - `test_parse_summary_completed`: `completed=1, fct_s=9.5` 줄 → `{"completed": "1", "fct_s": "9.5", ...}`
   - `test_parse_summary_incomplete`: `completed=0, fct_s=` → 행 상태 `incomplete`, `fct_s == ""`
   - `test_parse_summary_missing`: 없는 파일 → `note == "no summary.csv"`
   - `test_build_args`: 시나리오 하나 → 인자 목록에 `--profile=wifi5g --scenario=ho_fade --hoStart=2.0 ... --SchedulerType=1 --Seed=3`
   - `test_groups`: `w3-check` 펼친 작업 수 = 2 × 4 × 7 × (seed 수)
-- [ ] **5-2** 실행해서 실패 확인: `docker exec -w /workspace/mpquic/3w-4w mpquic-ho python3 -m unittest tests.test_run_sweep -v` → 함수 없음으로 FAIL
-- [ ] **5-3** 구현
-- [ ] **5-4** 같은 명령으로 PASS
-- [ ] **5-5** `--group w3-check --seeds 1 --dry-run` → 명령 56줄
-- [ ] **5-6** 작은 실제 실행: `--scenarios ho_fade --schedulers MinRTT --seeds 1 --set profile=wifi5g` → 결과 CSV 1행, `status`가 `ok` 또는 `incomplete`, 보관 파일 4종 존재
-- [ ] **5-7** `CHANGES.md` → 검토 → 커밋 `3w-4w: run_sweep.py and scenarios.json for handover scenarios`
+- [x] **5-2** 실행해서 실패 확인: `docker exec -w /workspace/mpquic/3w-4w mpquic-ho python3 -m unittest tests.test_run_sweep -v` → 함수 없음으로 FAIL — ✅ SDD로 진행(당시 기록은 남아 있지 않아 재확인 불가)
+- [x] **5-3** 구현 — ✅ `0843b4a`, `bc348ba`
+- [x] **5-4** 같은 명령으로 PASS — ✅ 재확인: 단위 시험 OK(지금은 18개, `test_netsim_packets` 포함)
+- [x] **5-5** `--group w3-check --seeds 1 --dry-run` → 명령 56줄 — ✅ 재확인: 56줄
+- [x] **5-6** 작은 실제 실행: `--scenarios ho_fade --schedulers MinRTT --seeds 1 --set profile=wifi5g` → 결과 CSV 1행, `status`가 `ok` 또는 `incomplete`, 보관 파일 4종 존재 — ✅ 재확인: 1행 `ok`, fct 13.6299541, 보관 파일 5종(이후 `timeseries.csv` 추가)
+- [x] **5-7** `CHANGES.md` → 검토 → 커밋 `3w-4w: run_sweep.py and scenarios.json for handover scenarios` — ✅ `0843b4a`, PR #1
 
 ### Task 6: 실행 시간 측정과 3주차 5-seed 실행 준비
 
 **파일**: 수정 `3w-4w/README.md`, `3w-4w/CHANGES.md`
 
-- [ ] **6-1** 프로파일 2개 × 시나리오 4개를 MinRTT seed 1로 1회씩 돌려(병렬 1개) `wall_s`를 표로 남긴다.
-- [ ] **6-2** 그 값으로 `w3-check`(280회), `w3-sens`(210회), `w4-main` 예상 소요 시간을 코어 수(컨테이너 `nproc` = 16) 기준으로 계산해 README에 적는다.
-- [ ] **6-3** 사용자용 tmux 명령을 README에 적는다(세션 이름, `run_sweep.py --group w3-check --seeds 1-5`, 결과 폴더 확인 방법).
-- [ ] **6-4** 커밋 `3w-4w: README run commands and timing estimate`. push는 승인 뒤.
+- [x] **6-1** 프로파일 2개 × 시나리오 4개를 MinRTT seed 1로 1회씩 돌려(병렬 1개) `wall_s`를 표로 남긴다. — ✅ MinRTT seed 1 8회 합계 517 s (`README.md` 측정표)
+- [x] **6-2** 그 값으로 `w3-check`(280회), `w3-sens`(210회), `w4-main` 예상 소요 시간을 코어 수(컨테이너 `nproc` = 16) 기준으로 계산해 README에 적는다. — ✅ README 예상 소요 시간 표
+- [x] **6-3** 사용자용 tmux 명령을 README에 적는다(세션 이름, `run_sweep.py --group w3-check --seeds 1-5`, 결과 폴더 확인 방법). — ✅ README tmux 명령(세션 `w3check`)
+- [x] **6-4** 커밋 `3w-4w: README run commands and timing estimate`. push는 승인 뒤. — ✅ `35d66f5`, PR #1
 
-### Task 7 (보류): NetSimulyzer
+### Task 7: NetSimulyzer (보류였으나 진행 완료)
 
 1차 구성(Task 1~6) 뒤에 따로 진행한다. 지금 빌드에는 NetSimulyzer 모듈이 없다.
-- [ ] **7-1** ns-3.33-dev(waf, C++11)와 맞는 NetSimulyzer ns-3 모듈 버전 확인, 필요한 빌드 변경 정리 → 사용자 승인
-- [ ] **7-2** 사용자가 `contrib/netsimulyzer` 설치 후 waf configure·build (tmux)
-- [ ] **7-3** `--netsim=<파일>` 인자 추가, 노드 위치는 Task 4와 같게, 켬/끔 결과 동일 확인
+- [x] **7-1** ns-3.33-dev(waf, C++11)와 맞는 NetSimulyzer ns-3 모듈 버전 확인, 필요한 빌드 변경 정리 → 사용자 승인 — ✅ v1.0.0으로 시작(C++17 전환), 뒤에 v1.0.12로 올림(PR #6). v1.0.18은 ns-3.36 이상 전제
+- [x] **7-2** 사용자가 `contrib/netsimulyzer` 설치 후 waf configure·build (tmux) — ✅ 서브모듈 `contrib/netsimulyzer`(PR #2), 빌드는 에이전트가 진행
+- [x] **7-3** `--netsim=<파일>` 인자 추가, 노드 위치는 Task 4와 같게, 켬/끔 결과 동일 확인 — ✅ `--netsim`(PR #2), 켬/끔 결과 같음 확인
+
+## 진행 현황 (2026-12-21)
+
+- Task 1~7 완료(위 체크). Task 1~6은 PR #1, Task 7은 PR #2·#6으로 머지했다. 재확인은 현재 빌드(`9f059cd`)로 다시 돌린 값이다.
+- 아직 안 한 것: `w3-check` 5-seed 실행(6-3의 tmux 명령, 사용자 실행), 그 결과 분석.
+- 계획 밖에서 추가로 한 것(모두 PR로 머지)
+  - [x] `none` 기준선 점검, seed 방식 `SetSeed` 확정 (PR #3)
+  - [x] ACK 구분 보기: NetAnim `--animMeta`, NetSimulyzer MP_ACK 그래프 (PR #4)
+  - [x] NetSimulyzer v1.0.12, 병목 링크 색(단절 중 회색), 송신 표시 (PR #6), 패킷 비행 후처리 `netsim_packets.py` (PR #7)
+  - [x] 시계열 `timeseries.csv` 기본 기록과 그래프(NetSimulyzer, NetAnim 카운터, `plot_timeseries.py`) (PR #8~#11, #14, #16)
+  - [x] 실험 프로그램 파일 분리 `scratch/mpquic-sched-lab/`, P0 위·P1 아래 배치, ho_mbb_emul 시계열 충돌 수정 (PR #12)
 
 ## 이 계획 범위 밖 (다음 계획)
 
-- STEP 3: 100 ms 시계열(Layer A), 핸드오버 KPI(Layer B: `stall_dur_s`, `min_thr_mbps`, `switch_time_s`, `reentry_time_s`, `bad_path_tx_ratio`, `retrans_ratio`, `p95_pkt_delay_ms`), ID 7 스케줄러, 3단 플롯, `stats.py` 연동
+- STEP 3: 100 ms 시계열(Layer A, **진행됨**: `timeseries.csv`), 핸드오버 KPI(Layer B: `stall_dur_s`, `min_thr_mbps`, `switch_time_s`, `reentry_time_s`, `bad_path_tx_ratio`, `retrans_ratio`, `p95_pkt_delay_ms`, 아직 안 함), ID 7 스케줄러(안 함), 3단 플롯(안 함, 변수별 그림은 있음), `stats.py` 연동(안 함)
 - 단절 시점 진단용 관찰(1 ms 경로 상태, `NS_LOG`) — 3주차 5-seed 결과를 보고 대표 seed만
