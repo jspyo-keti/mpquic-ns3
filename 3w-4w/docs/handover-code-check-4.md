@@ -24,7 +24,7 @@
 
 → cwnd·ssthresh·RTT·혼잡 상태는 기존 Trace로 100 ms 시계열을 만들 수 있다. SRTT·in-flight·손실·재전송·송신 바이트·서브플로우 상태는 Trace가 없어, 실험 프로그램에서 경로 객체를 주기적으로 읽거나 카운터를 새로 넣어야 한다.
 
-> 구현(2026-12-21): `scratch/mpquic-sched-lab.cc`가 이 표의 변수를 `timeseries.csv`로 기록한다. src는 바꾸지 않고 읽기만 한다. SRTT는 코드 값과 RTT 표본 EWMA를 함께, 송신 바이트는 FlowMonitor, 재전송은 송신 쪽 STREAM 오프셋, 손실은 병목 드롭 수로 대신했다. 스케줄러 판단은 아직 기록하지 않는다. 자세한 열은 `../CHANGES.md` "시계열 추적".
+> 구현(2026-12-21): `scratch/mpquic-sched-lab/`(당시 `scratch/mpquic-sched-lab.cc`)가 이 표의 변수를 `timeseries.csv`로 기록한다. src는 바꾸지 않고 읽기만 한다. SRTT는 코드 값과 RTT 표본 EWMA를 함께, 송신 바이트는 FlowMonitor, 재전송은 송신 쪽 STREAM 오프셋, 손실은 병목 드롭 수로 대신했다. 스케줄러 판단은 아직 기록하지 않는다. 자세한 열은 `../CHANGES.md` "시계열 추적".
 
 ## 지시서 항목별 접근 가능 여부와 추적 방법 (2026-12-21, 기본 지원)
 
