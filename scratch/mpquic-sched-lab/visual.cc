@@ -5,10 +5,11 @@
 // NetSimulyzer event log (only with --netsim); null otherwise.
 static Ptr<netsimulyzer::LogStream> g_nsLog;
 // NetSimulyzer 3D view (only with --netsim): one logical link per bottleneck (gray while
-// cut) and throttled transmission bubbles at the routers.
+// cut); sampled router transmissions go to netsim-tx.csv (input of 3w-4w/netsim_packets.py).
 static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
 static std::vector<netsimulyzer::Color3> g_nsPathColor;
-static std::vector<bool> g_pathCut;      // current cut state per path (NetSimulyzer bubbles)
+static std::vector<bool> g_pathCut;      // current cut state per path (netsim-tx.csv)
+static std::ofstream g_nsTx;             // netsim-tx.csv
 
 // NetSimulyzer throughput hooks (only with --netsim).
 void
@@ -23,31 +24,32 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
   sink->AddPacketSize (p->GetSize ());
 }
 
-// Transmission bubbles (only with --netsim): at most one per interval per router device,
-// data direction at router A (path color), ACK direction at router B (gray, smaller).
-struct NsTxBubble
+// Sampled router transmissions (only with --netsim): at most one per interval per router
+// device (data direction at router A, ACK direction at router B), written to netsim-tx.csv.
+// Nothing is drawn in the 3D view; 3w-4w/netsim_packets.py turns the rows into flying packets.
+struct NsTxSample
 {
   uint32_t path;
-  Ptr<netsimulyzer::NodeConfiguration> node;
-  netsimulyzer::Color3 color;
-  double size;
+  uint32_t node;
+  bool data;
   double interval;
   double last = -1;
 };
 
 void
-NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
+NsTx (std::shared_ptr<NsTxSample> b, Ptr<const Packet>)
 {
   double now = Simulator::Now ().GetSeconds ();
-  // While the path is cut every transmission is drawn (black): these few packets
-  // (TLP probes) are lost and would otherwise be hidden by the sampling.
+  // While the path is cut every transmission is written: these few packets (TLP probes)
+  // are lost and would otherwise be hidden by the sampling.
   bool cut = b->path < g_pathCut.size () && g_pathCut[b->path];
   if (!cut && b->last >= 0 && now - b->last < b->interval)
     {
       return;
     }
   b->last = now;
-  b->node->Transmit (Seconds (b->interval), b->size, cut ? netsimulyzer::BLACK : b->color);
+  g_nsTx << Simulator::Now ().GetNanoSeconds () << "," << b->node << "," << b->path << ","
+         << (b->data ? 1 : 0) << "," << (cut ? 1 : 0) << "\n";
 }
 
 // NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
@@ -262,7 +264,7 @@ VisualLinkState (uint32_t k, bool cut, const std::string &logLine)
 void
 NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> srv,
              const std::vector<PathLinks> &paths, Ptr<Application> sinkApp, double netsimInterval,
-             double stopTime)
+             double stopTime, const std::string &outPrefix)
 {
   netsimulyzer::NodeConfigurationHelper nodeHelper (nsOrch);
   nodeHelper.Set ("Height", netsimulyzer::OptionalValue<double> (6.0));
@@ -308,31 +310,31 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
   coll->Add (appTs->GetSeries ());
 
   // 3D view: a colored logical link per bottleneck (the module already draws the
-  // point-to-point links in gray) and transmission bubbles.
+  // point-to-point links in gray); sampled transmissions to netsim-tx.csv.
   netsimulyzer::LogicalLinkHelper linkHelper (nsOrch);
   const netsimulyzer::Color3 pathColors[] = {netsimulyzer::BLUE, netsimulyzer::RED, netsimulyzer::GREEN,
                                              netsimulyzer::ORANGE, netsimulyzer::PURPLE};
   g_nsPathColor.clear ();
   g_nsLinks.clear ();
   g_pathCut.assign (paths.size (), false);
+  g_nsTx.open ((outPrefix + "/netsim-tx.csv").c_str ());
+  g_nsTx << "t_sim_ns,node,path,data,cut\n";
   for (uint32_t k = 0; k < paths.size (); ++k)
     {
       Ptr<Node> ra = paths[k].neck.Get (0)->GetNode ();
       Ptr<Node> rb = paths[k].neck.Get (1)->GetNode ();
       g_nsPathColor.push_back (pathColors[k % 5]);
       g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
-      auto dataTx = std::make_shared<NsTxBubble> ();
+      auto dataTx = std::make_shared<NsTxSample> ();
       dataTx->path = k;
-      dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
-      dataTx->color = pathColors[k % 5];
-      dataTx->size = 8.0;
+      dataTx->node = ra->GetId ();
+      dataTx->data = true;
       dataTx->interval = netsimInterval;
       paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
-      auto ackTx = std::make_shared<NsTxBubble> ();
+      auto ackTx = std::make_shared<NsTxSample> ();
       ackTx->path = k;
-      ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
-      ackTx->color = netsimulyzer::GRAY_50;
-      ackTx->size = 4.0;
+      ackTx->node = rb->GetId ();
+      ackTx->data = false;
       ackTx->interval = netsimInterval;
       paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, ackTx));
     }
@@ -412,4 +414,8 @@ VisualCleanup ()
 {
   g_nsLog = 0;
   g_nsLinks.clear ();
+  if (g_nsTx.is_open ())
+    {
+      g_nsTx.close ();
+    }
 }

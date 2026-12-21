@@ -31,7 +31,8 @@
  *   link-state.*         error models, ApplyLinkState, events.csv
  *   scenarios.*          handover scenarios (link events)
  *   timeseries.*         timeseries.csv (+ NetSimulyzer graphs / NetAnim counters)
- *   visual.*             NetSimulyzer and NetAnim (layout, links, bubbles, ACK view)
+ *   visual.*             NetSimulyzer and NetAnim (layout, links, ACK view, netsim-tx.csv)
+ *   nslog.*              ns-3 log to ns-log.txt (--nsLog)
  *
  * Link state (ApplyLinkState): rate on the router A side device only (data
  * direction), channel Delay (both directions), random loss on the router B side
@@ -45,6 +46,7 @@
 #include "scenarios.h"
 #include "timeseries.h"
 #include "visual.h"
+#include "nslog.h"
 
 NS_LOG_COMPONENT_DEFINE ("MpquicSchedLab");
 
@@ -113,6 +115,7 @@ main (int argc, char *argv[])
   double netsimInterval = 0.1;    // throughput graph interval (s)
   bool tsLog = true;              // time-series tracking -> timeseries.csv
   double tsInterval = 0.1;        // sampling interval (s)
+  std::string nsLog = "warn";     // ns-3 log level saved to ns-log.txt
   bool animMeta = false;          // NetAnim packet metadata (headers as text)
 
   // BLEST/ECF attributes: defaults as the week 1-2 sweeps passed them
@@ -141,6 +144,7 @@ main (int argc, char *argv[])
   cmd.AddValue ("animStop", "NetAnim stop, app time (s)", animStop);
   cmd.AddValue ("tsLog", "write timeseries.csv (per-path cwnd, in-flight, RTT, retx, drops, TLP/RTO, ...)", tsLog);
   cmd.AddValue ("tsInterval", "timeseries.csv sampling interval (s)", tsInterval);
+  cmd.AddValue ("nsLog", "ns-3 log to <outPrefix>/ns-log.txt: off | warn | quic-info | info", nsLog);
   cmd.AddValue ("animMeta", "NetAnim: include packet headers (QUIC PathID, frame types); large file", animMeta);
   cmd.AddValue ("netsim", "NetSimulyzer JSON file; empty = off", netsimFile);
   cmd.AddValue ("netsimInterval", "NetSimulyzer throughput interval (s)", netsimInterval);
@@ -199,6 +203,13 @@ main (int argc, char *argv[])
   g_maxSimTime = maxSimTime;
   g_dataSize = static_cast<uint64_t> (dataSize);
 
+  // ns-3 log from here on (setup included) to <outPrefix>/ns-log.txt.
+  if (outPrefix != ".")
+    {
+      SystemPath::MakeDirectories (outPrefix);   // "." exists; MakeDirectories would log an error for it
+    }
+  NsLogStart (outPrefix, nsLog);
+
   Time::SetResolution (Time::NS);
   RngSeedManager::SetSeed (seed);
 
@@ -250,7 +261,6 @@ main (int argc, char *argv[])
   CheckInterfaceOrder (cli, paths, true);
   CheckInterfaceOrder (srv, paths, false);
 
-  SystemPath::MakeDirectories (outPrefix);
   g_events.open ((outPrefix + "/events.csv").c_str ());
   g_events << std::setprecision (9);
   g_events << "t_app_s,path,label,rate_mbps,delay_ms,loss,cut" << std::endl;
@@ -309,7 +319,7 @@ main (int argc, char *argv[])
   // NetSimulyzer (only with --netsim).
   if (nsOrch)
     {
-      NetsimSetup (nsOrch, cli, srv, paths, sinkApps.Get (0), netsimInterval, stopTime);
+      NetsimSetup (nsOrch, cli, srv, paths, sinkApps.Get (0), netsimInterval, stopTime, outPrefix);
     }
 
   // NetAnim (only with --anim): window in app time.
@@ -359,6 +369,7 @@ main (int argc, char *argv[])
   Simulator::Destroy ();
   TimeseriesClose ();
   VisualCleanup ();
+  NsLogStop ();
   delete anim;
   g_events.close ();
   double simWall = std::chrono::duration<double> (std::chrono::steady_clock::now () - wallStart).count ();

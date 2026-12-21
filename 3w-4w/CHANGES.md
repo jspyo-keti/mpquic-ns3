@@ -2086,3 +2086,365 @@ index cb79e4e..2751a36 100644
    for (uint32_t k = 0; k < n; ++k)
      {
 ```
+
+## NetSimulyzer 송신 원 제거(→ `netsim-tx.csv`), ns-3 로그 기본 저장 `ns-log.txt` (브랜치 feat/w3-nslog-nobubble)
+
+### 송신 원 제거
+
+- 라우터에서 커지는 반원(NetSimulyzer `Transmit`)을 더 이상 그리지 않는다. 같은 표본(라우터 장치마다 `--netsimInterval`에 하나, 단절 중에는 전부)을 `--outPrefix/netsim-tx.csv`(`t_sim_ns,node,path,data,cut`)에 쓴다.
+- `netsim_packets.py`는 JSON 옆의 `netsim-tx.csv`를 읽어 패킷 비행을 만든다(`--tx`로 지정 가능, 파일이 없으면 예전 JSON의 송신 원 이벤트를 쓴다). 경로 색은 NetSimulyzer BLUE·RED 등 같은 값. 결과 같음: ho_fade 토큰 506개, ho_blackout 325개(단절 중 6개)로 이전과 같다.
+
+### ns-3 로그 저장
+
+- 새 파일 `nslog.h/.cc`. 인자 `--nsLog=off|warn|quic-info|info`(기본 `warn`). ns-3 로그 출력(`std::clog`)을 `--outPrefix/ns-log.txt`로 돌리고, `LogComponentEnableAll`로 모든 구성 요소를 켠다(접두어: 시각, 노드, 함수, 수준). `quic-info`는 `src/quic/model`의 구성 요소 23개만 info까지.
+- 인자 검사 직후(설정 단계 포함)부터 기록한다. 그래서 `outPrefix` 폴더 생성도 그 앞으로 옮겼고, `.`(기본)일 때는 만들지 않는다(`SystemPath::MakeDirectories (".")`가 오류 로그를 남겨서).
+- 측정(앱 시각 1 s, wifi5g ho_blackout MinRTT): 모든 구성 요소 info 98 MB·19 s(로그 없이 4 s), QUIC info 60 MB·11 s, warn 0.5 MB·4 s. `level_all`은 Segmentation fault(`ns3::ParameterLogger::operator<< <Ipv4RoutingTableEntry*>`, ns-3 라우팅 로그)라 선택지에 넣지 않았다.
+- 결과 같음: 분리 전 실행 파일(`--tsLog=0`)과 `--nsLog=off/warn/quic-info` 세 경우 모두 summary(sim_wall_s 제외)·events·rx 트레이스 같음. ho_fade 기본 인자 fct 13.6299541. 단위 시험 19개 통과(`netsim-tx.csv` 읽기 시험 추가).
+
+변경 코드(diff):
+
+```diff
+diff --git a/3w-4w/netsim_packets.py b/3w-4w/netsim_packets.py
+index 776f9c6..6465dcb 100644
+--- a/3w-4w/netsim_packets.py
++++ b/3w-4w/netsim_packets.py
+@@ -2,8 +2,10 @@
+ """Add flying packet tokens to a mpquic-sched-lab NetSimulyzer JSON (post-processing).
+ 
+-NetSimulyzer has no packet animation. mpquic-sched-lab --netsim already writes sampled
+-"node-transmit" events (one per router device per --netsimInterval):
++NetSimulyzer has no packet animation. mpquic-sched-lab --netsim writes sampled router
++transmissions to netsim-tx.csv (one per router device per --netsimInterval, every one while
++the path is cut):
+   router A of path k (node 2+2k): data leaving on the bottleneck (path color)
+   router B of path k (node 3+2k): ACK direction leaving on the bottleneck (gray)
++(Older JSON files drew them as "node-transmit" bubbles; those are used if no --tx is given.)
+ This script turns each of them into a small sphere that flies
+   data: router A -> router B -> server        ACK: router B -> router A -> client
+@@ -17,9 +19,11 @@ ones. Tokens are black while the path is cut (the packet is lost).
+ Usage:
+   python3 netsim_packets.py ho_fade.json --events events.csv --summary summary.csv \
+-      -o ho_fade_pkts.json [--scale 20] [--access 0.05] [--step 0.02]
++      [--tx netsim-tx.csv] -o ho_fade_pkts.json [--scale 20] [--access 0.05] [--step 0.02]
++  (--tx defaults to netsim-tx.csv next to the JSON if that file exists)
+ """
+ import argparse
+ import csv
+ import json
++import os
+ 
+ BLACK = {"red": 0, "green": 0, "blue": 0}
+@@ -29,4 +33,19 @@ POOL = 64
+ TOKEN_Z = 3.0
+ PKT_BYTES = 1500
++# NetSimulyzer BLUE, RED, GREEN, ORANGE, PURPLE (color-palette.h): path colors of --netsim
++PATH_COLORS = [{"red": 37, "green": 137, "blue": 189}, {"red": 245, "green": 61, "blue": 0},
++               {"red": 9, "green": 232, "blue": 94}, {"red": 255, "green": 167, "blue": 51},
++               {"red": 120, "green": 41, "blue": 163}]
++
++
++def load_tx(path):
++    """netsim-tx.csv -> transmit events in the shape of NetSimulyzer node-transmit events."""
++    out = []
++    with open(path, newline="") as f:
++        for r in csv.DictReader(f):
++            k = int(r["path"])
++            out.append({"type": "node-transmit", "id": int(r["node"]), "nanoseconds": int(r["t_sim_ns"]),
++                        "color": PATH_COLORS[k % len(PATH_COLORS)]})
++    return out
+ 
+ 
+@@ -74,5 +93,5 @@ def flight(points, t0, durations, step):
+ 
+ 
+-def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02):
++def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None):
+     nodes = {n["id"]: n for n in doc["nodes"]}
+     pos = {i: (n["position"]["x"], n["position"]["y"]) for i, n in nodes.items()}
+@@ -92,5 +111,5 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02):
+     nxt = 0
+     launched = 0
+-    for e in doc["events"]:
++    for e in (tx if tx is not None else doc["events"]):
+         if e.get("type") != "node-transmit":
+             continue
+@@ -142,4 +161,5 @@ def main():
+     ap.add_argument("--events", required=True, help="events.csv of the same run")
+     ap.add_argument("--summary", required=True, help="summary.csv of the same run (comm_start_s)")
++    ap.add_argument("--tx", help="netsim-tx.csv of the same run (default: next to the JSON)")
+     ap.add_argument("-o", "--out", required=True)
+     ap.add_argument("--scale", type=float, default=20.0)
+@@ -149,5 +169,7 @@ def main():
+     with open(a.json) as f:
+         doc = json.load(f)
+-    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step)
++    tx_path = a.tx or os.path.join(os.path.dirname(os.path.abspath(a.json)), "netsim-tx.csv")
++    tx = load_tx(tx_path) if os.path.exists(tx_path) else None
++    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step, tx)
+     with open(a.out, "w") as f:
+         json.dump(doc, f)
+diff --git a/3w-4w/tests/test_netsim_packets.py b/3w-4w/tests/test_netsim_packets.py
+index de39c97..a8dbde8 100644
+--- a/3w-4w/tests/test_netsim_packets.py
++++ b/3w-4w/tests/test_netsim_packets.py
+@@ -40,4 +40,14 @@ class NetsimPacketsTest(unittest.TestCase):
+ 
+ 
++    def test_load_tx_csv(self):
++        import tempfile
++        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
++            f.write("t_sim_ns,node,path,data,cut\n1500000000,2,0,1,0\n1600000000,5,1,0,0\n")
++        tx = nsp.load_tx(f.name)
++        os.remove(f.name)
++        self.assertEqual([(e["id"], e["nanoseconds"]) for e in tx], [(2, 1500000000), (5, 1600000000)])
++        self.assertEqual(tx[0]["color"], nsp.PATH_COLORS[0])
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/scratch/mpquic-sched-lab/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab/mpquic-sched-lab.cc
+index 6812117..78ce01a 100644
+--- a/scratch/mpquic-sched-lab/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab/mpquic-sched-lab.cc
+@@ -32,5 +32,6 @@
+  *   scenarios.*          handover scenarios (link events)
+  *   timeseries.*         timeseries.csv (+ NetSimulyzer graphs / NetAnim counters)
+- *   visual.*             NetSimulyzer and NetAnim (layout, links, bubbles, ACK view)
++ *   visual.*             NetSimulyzer and NetAnim (layout, links, ACK view, netsim-tx.csv)
++ *   nslog.*              ns-3 log to ns-log.txt (--nsLog)
+  *
+  * Link state (ApplyLinkState): rate on the router A side device only (data
+@@ -46,4 +47,5 @@
+ #include "timeseries.h"
+ #include "visual.h"
++#include "nslog.h"
+ 
+ NS_LOG_COMPONENT_DEFINE ("MpquicSchedLab");
+@@ -114,4 +116,5 @@ main (int argc, char *argv[])
+   bool tsLog = true;              // time-series tracking -> timeseries.csv
+   double tsInterval = 0.1;        // sampling interval (s)
++  std::string nsLog = "warn";     // ns-3 log level saved to ns-log.txt
+   bool animMeta = false;          // NetAnim packet metadata (headers as text)
+ 
+@@ -142,4 +145,5 @@ main (int argc, char *argv[])
+   cmd.AddValue ("tsLog", "write timeseries.csv (per-path cwnd, in-flight, RTT, retx, drops, TLP/RTO, ...)", tsLog);
+   cmd.AddValue ("tsInterval", "timeseries.csv sampling interval (s)", tsInterval);
++  cmd.AddValue ("nsLog", "ns-3 log to <outPrefix>/ns-log.txt: off | warn | quic-info | info", nsLog);
+   cmd.AddValue ("animMeta", "NetAnim: include packet headers (QUIC PathID, frame types); large file", animMeta);
+   cmd.AddValue ("netsim", "NetSimulyzer JSON file; empty = off", netsimFile);
+@@ -200,4 +204,11 @@ main (int argc, char *argv[])
+   g_dataSize = static_cast<uint64_t> (dataSize);
+ 
++  // ns-3 log from here on (setup included) to <outPrefix>/ns-log.txt.
++  if (outPrefix != ".")
++    {
++      SystemPath::MakeDirectories (outPrefix);   // "." exists; MakeDirectories would log an error for it
++    }
++  NsLogStart (outPrefix, nsLog);
++
+   Time::SetResolution (Time::NS);
+   RngSeedManager::SetSeed (seed);
+@@ -251,5 +262,4 @@ main (int argc, char *argv[])
+   CheckInterfaceOrder (srv, paths, false);
+ 
+-  SystemPath::MakeDirectories (outPrefix);
+   g_events.open ((outPrefix + "/events.csv").c_str ());
+   g_events << std::setprecision (9);
+@@ -310,5 +320,5 @@ main (int argc, char *argv[])
+   if (nsOrch)
+     {
+-      NetsimSetup (nsOrch, cli, srv, paths, sinkApps.Get (0), netsimInterval, stopTime);
++      NetsimSetup (nsOrch, cli, srv, paths, sinkApps.Get (0), netsimInterval, stopTime, outPrefix);
+     }
+ 
+@@ -360,4 +370,5 @@ main (int argc, char *argv[])
+   TimeseriesClose ();
+   VisualCleanup ();
++  NsLogStop ();
+   delete anim;
+   g_events.close ();
+diff --git a/scratch/mpquic-sched-lab/visual.cc b/scratch/mpquic-sched-lab/visual.cc
+index 004b1c6..9b72d41 100644
+--- a/scratch/mpquic-sched-lab/visual.cc
++++ b/scratch/mpquic-sched-lab/visual.cc
+@@ -6,8 +6,9 @@
+ static Ptr<netsimulyzer::LogStream> g_nsLog;
+ // NetSimulyzer 3D view (only with --netsim): one logical link per bottleneck (gray while
+-// cut) and throttled transmission bubbles at the routers.
++// cut); sampled router transmissions go to netsim-tx.csv (input of 3w-4w/netsim_packets.py).
+ static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
+ static std::vector<netsimulyzer::Color3> g_nsPathColor;
+-static std::vector<bool> g_pathCut;      // current cut state per path (NetSimulyzer bubbles)
++static std::vector<bool> g_pathCut;      // current cut state per path (netsim-tx.csv)
++static std::ofstream g_nsTx;             // netsim-tx.csv
+ 
+ // NetSimulyzer throughput hooks (only with --netsim).
+@@ -24,12 +25,12 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
+ }
+ 
+-// Transmission bubbles (only with --netsim): at most one per interval per router device,
+-// data direction at router A (path color), ACK direction at router B (gray, smaller).
+-struct NsTxBubble
++// Sampled router transmissions (only with --netsim): at most one per interval per router
++// device (data direction at router A, ACK direction at router B), written to netsim-tx.csv.
++// Nothing is drawn in the 3D view; 3w-4w/netsim_packets.py turns the rows into flying packets.
++struct NsTxSample
+ {
+   uint32_t path;
+-  Ptr<netsimulyzer::NodeConfiguration> node;
+-  netsimulyzer::Color3 color;
+-  double size;
++  uint32_t node;
++  bool data;
+   double interval;
+   double last = -1;
+@@ -37,9 +38,9 @@ struct NsTxBubble
+ 
+ void
+-NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
++NsTx (std::shared_ptr<NsTxSample> b, Ptr<const Packet>)
+ {
+   double now = Simulator::Now ().GetSeconds ();
+-  // While the path is cut every transmission is drawn (black): these few packets
+-  // (TLP probes) are lost and would otherwise be hidden by the sampling.
++  // While the path is cut every transmission is written: these few packets (TLP probes)
++  // are lost and would otherwise be hidden by the sampling.
+   bool cut = b->path < g_pathCut.size () && g_pathCut[b->path];
+   if (!cut && b->last >= 0 && now - b->last < b->interval)
+@@ -48,5 +49,6 @@ NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
+     }
+   b->last = now;
+-  b->node->Transmit (Seconds (b->interval), b->size, cut ? netsimulyzer::BLACK : b->color);
++  g_nsTx << Simulator::Now ().GetNanoSeconds () << "," << b->node << "," << b->path << ","
++         << (b->data ? 1 : 0) << "," << (cut ? 1 : 0) << "\n";
+ }
+ 
+@@ -263,5 +265,5 @@ void
+ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> srv,
+              const std::vector<PathLinks> &paths, Ptr<Application> sinkApp, double netsimInterval,
+-             double stopTime)
++             double stopTime, const std::string &outPrefix)
+ {
+   netsimulyzer::NodeConfigurationHelper nodeHelper (nsOrch);
+@@ -309,5 +311,5 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+ 
+   // 3D view: a colored logical link per bottleneck (the module already draws the
+-  // point-to-point links in gray) and transmission bubbles.
++  // point-to-point links in gray); sampled transmissions to netsim-tx.csv.
+   netsimulyzer::LogicalLinkHelper linkHelper (nsOrch);
+   const netsimulyzer::Color3 pathColors[] = {netsimulyzer::BLUE, netsimulyzer::RED, netsimulyzer::GREEN,
+@@ -316,4 +318,6 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+   g_nsLinks.clear ();
+   g_pathCut.assign (paths.size (), false);
++  g_nsTx.open ((outPrefix + "/netsim-tx.csv").c_str ());
++  g_nsTx << "t_sim_ns,node,path,data,cut\n";
+   for (uint32_t k = 0; k < paths.size (); ++k)
+     {
+@@ -322,16 +326,14 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+       g_nsPathColor.push_back (pathColors[k % 5]);
+       g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
+-      auto dataTx = std::make_shared<NsTxBubble> ();
++      auto dataTx = std::make_shared<NsTxSample> ();
+       dataTx->path = k;
+-      dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
+-      dataTx->color = pathColors[k % 5];
+-      dataTx->size = 8.0;
++      dataTx->node = ra->GetId ();
++      dataTx->data = true;
+       dataTx->interval = netsimInterval;
+       paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
+-      auto ackTx = std::make_shared<NsTxBubble> ();
++      auto ackTx = std::make_shared<NsTxSample> ();
+       ackTx->path = k;
+-      ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
+-      ackTx->color = netsimulyzer::GRAY_50;
+-      ackTx->size = 4.0;
++      ackTx->node = rb->GetId ();
++      ackTx->data = false;
+       ackTx->interval = netsimInterval;
+       paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, ackTx));
+@@ -413,3 +415,7 @@ VisualCleanup ()
+   g_nsLog = 0;
+   g_nsLinks.clear ();
++  if (g_nsTx.is_open ())
++    {
++      g_nsTx.close ();
++    }
+ }
+diff --git a/scratch/mpquic-sched-lab/visual.h b/scratch/mpquic-sched-lab/visual.h
+index 2d62c4b..d38fa55 100644
+--- a/scratch/mpquic-sched-lab/visual.h
++++ b/scratch/mpquic-sched-lab/visual.h
+@@ -17,11 +17,12 @@ void SetLayout (Ptr<Node> cli, Ptr<Node> srv, const std::vector<PathLinks> &path
+ // NetSimulyzer orchestrator and event log; null if file is empty.
+ Ptr<netsimulyzer::Orchestrator> NetsimCreate (const std::string &file);
+-// Node models, throughput graph, colored bottleneck links, transmission bubbles, ACK view.
++// Node models, throughput graph, colored bottleneck links, ACK view; sampled router
++// transmissions to <outPrefix>/netsim-tx.csv (for 3w-4w/netsim_packets.py).
+ void NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> srv,
+                   const std::vector<PathLinks> &paths, Ptr<Application> sinkApp, double netsimInterval,
+-                  double stopTime);
++                  double stopTime, const std::string &outPrefix);
+ Ptr<netsimulyzer::XYSeries> NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
+                                           const netsimulyzer::Color3Value &color);
+-// Called by ApplyLinkState: link color, cut state for the bubbles, event log line.
++// Called by ApplyLinkState: link color, cut state for netsim-tx.csv, event log line.
+ void VisualLinkState (uint32_t k, bool cut, const std::string &logLine);
+ 
+```
+
+새 파일 `scratch/mpquic-sched-lab/nslog.cc`:
+
+```cpp
+/* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
+#include "nslog.h"
+
+static std::ofstream g_nsLogFile;
+static std::streambuf *g_clogBuf = 0;
+
+void
+NsLogStart (const std::string &outPrefix, const std::string &level)
+{
+  if (level == "off")
+    {
+      return;
+    }
+  if (level != "warn" && level != "quic-info" && level != "info")
+    {
+      NS_FATAL_ERROR ("Unknown --nsLog '" << level << "' (expected off | warn | quic-info | info)");
+    }
+  // ns-3 writes NS_LOG output to std::clog; send it to the file.
+  g_nsLogFile.open ((outPrefix + "/ns-log.txt").c_str ());
+  g_clogBuf = std::clog.rdbuf (g_nsLogFile.rdbuf ());
+  const LogLevel prefix = static_cast<LogLevel> (LOG_PREFIX_TIME | LOG_PREFIX_NODE | LOG_PREFIX_FUNC
+                                                 | LOG_PREFIX_LEVEL);
+  const LogLevel base = static_cast<LogLevel> ((level == "info" ? LOG_LEVEL_INFO : LOG_LEVEL_WARN) | prefix);
+  LogComponentEnableAll (base);
+  if (level == "quic-info")
+    {
+      static const char *quic[] = {
+        "MpQuicCongestionControl", "MpQuicPathManager", "MpQuicScheduler", "MpQuicSubFlow", "QuicBbr",
+        "QuicCongestionControl", "QuicHeader", "QuicL4Protocol", "QuicL5Protocol", "QuicSocket",
+        "QuicSocketBase", "QuicSocketFactory", "QuicSocketRxBuffer", "QuicSocketTxBuffer",
+        "QuicSocketTxEdfScheduler", "QuicSocketTxPFifoScheduler", "QuicSocketTxScheduler", "QuicStream",
+        "QuicStreamBase", "QuicStreamRxBuffer", "QuicStreamTxBuffer", "QuicSubheader",
+        "QuicTransportParameters"};
+      for (const char *c : quic)
+        {
+          LogComponentEnable (c, static_cast<LogLevel> (LOG_LEVEL_INFO | prefix));
+        }
+    }
+}
+
+void
+NsLogStop ()
+{
+  if (g_clogBuf)
+    {
+      std::clog.flush ();
+      std::clog.rdbuf (g_clogBuf);
+      g_clogBuf = 0;
+      g_nsLogFile.close ();
+    }
+}
+```
