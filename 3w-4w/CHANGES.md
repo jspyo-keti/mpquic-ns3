@@ -2001,3 +2001,88 @@ index f385f4e..cb79e4e 100644
      }
    if (anim)
 ```
+
+## 시계열: 재전송 패킷 수 `retx_pkts` (브랜치 feat/w3-retx-pkts)
+
+- 재전송된 STREAM 프레임을 하나라도 실은 QUIC 패킷 수(누적). 재전송 패킷은 보통 STREAM 프레임 2개를 실어 `retx_frames`가 패킷 수의 약 2배라, 드롭 수와 바로 비교하려고 넣었다. 열은 맨 끝, 그래프는 `retx_frames` 다음.
+- ho_blackout(wifi5g, MinRTT, seed 1, 15 s) P1: `retx_pkts` 16 = 큐 드롭 12 + 링크 드롭 5 − 데이터 없는 작은 패킷 드롭 1(7.93 s, 60 B). 디버그 출력으로 드롭 시각마다 재전송 1번과 cwnd 절반을 확인했다(큐 드롭 구간은 손실 묶음마다 절반 1번).
+- 결과 같음(ho_fade fct 13.6299541, rx 트레이스 같음), 단위 시험 18개 통과.
+
+변경 코드(diff):
+
+```diff
+diff --git a/3w-4w/plot_timeseries.py b/3w-4w/plot_timeseries.py
+index 89ae01f..6f8d821 100644
+--- a/3w-4w/plot_timeseries.py
++++ b/3w-4w/plot_timeseries.py
+@@ -38,4 +38,5 @@ VARS = [
+     ("retx_bytes", "retx_bytes", 1e-3, "KB", "Retransmitted STREAM bytes (cumulative)", True),
+     ("retx_frames", "retx_frames", 1, "frames", "Retransmitted STREAM frames (cumulative)", True),
++    ("retx_pkts", "retx_pkts", 1, "packets", "Retransmitted QUIC packets (cumulative; compare with drops)", True),
+     ("drops_data", "drop_data_pkts", 1, "packets", "Link loss/cut drops, data direction (cumulative)", True),
+     ("drops_ack", "drop_ack_pkts", 1, "packets", "Link loss/cut drops, ACK direction (cumulative)", True),
+diff --git a/scratch/mpquic-sched-lab/timeseries.cc b/scratch/mpquic-sched-lab/timeseries.cc
+index cb79e4e..2751a36 100644
+--- a/scratch/mpquic-sched-lab/timeseries.cc
++++ b/scratch/mpquic-sched-lab/timeseries.cc
+@@ -35,4 +35,5 @@ struct TsPath
+   uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
+   uint64_t retxFrames = 0;
++  uint64_t retxPkts = 0;   // QUIC packets carrying at least one retransmitted STREAM frame
+   uint64_t dropData = 0;   // link loss/cut drops, data direction (router B rx error model)
+   uint64_t dropAck = 0;    // link loss/cut drops, ACK direction (router A rx error model)
+@@ -66,5 +67,5 @@ enum TsSeries
+ {
+   TS_TX, TS_RX, TS_TX_RATE, TS_RX_RATE, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA,
+-  TS_RETX_B, TS_RETX_N, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
++  TS_RETX_B, TS_RETX_N, TS_RETX_P, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
+   TS_STATE, TS_N
+ };
+@@ -87,4 +88,5 @@ static const TsVarDef g_tsVar[TS_N] = {
+   {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
+   {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
++  {"Retransmitted QUIC packets per path (cumulative; compare with drops)", "retx packets", true},
+   {"Link loss/cut drops, data direction, per path (packets, cumulative)", "drops data", true},
+   {"Link loss/cut drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
+@@ -162,4 +164,5 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
+     }
+   TsPath &tp = g_ts.p[iface - 1];
++  bool retxInPkt = false;
+   while (c->GetSize () > 0)
+     {
+@@ -178,4 +181,5 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
+               tp.retxBytes += std::min (hi, start + len) - start;
+               tp.retxFrames++;
++              retxInPkt = true;
+             }
+           hi = std::max (hi, start + len);
+@@ -187,4 +191,8 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
+       c->RemoveAtStart (len);
+     }
++  if (retxInPkt)
++    {
++      tp.retxPkts++;
++    }
+ }
+ 
+@@ -250,5 +258,5 @@ TsSample ()
+                    << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
+                    << tp.dropData << "," << tp.dropAck << "," << txRate << "," << rxRate << "," << tp.qdropData << ","
+-                   << tp.qdropAck << "\n";
++                   << tp.qdropAck << "," << tp.retxPkts << "\n";
+           double v[TS_N];
+           v[TS_TX] = tx[k] / 1e6;
+@@ -263,4 +271,5 @@ TsSample ()
+           v[TS_RETX_B] = tp.retxBytes / 1000.0;
+           v[TS_RETX_N] = tp.retxFrames;
++          v[TS_RETX_P] = tp.retxPkts;
+           v[TS_DROP_DATA] = tp.dropData;
+           v[TS_DROP_ACK] = tp.dropAck;
+@@ -314,5 +323,5 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
+               "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
+               "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
+-                "qdrop_data_pkts,qdrop_ack_pkts\n";
++                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts\n";
+   for (uint32_t k = 0; k < n; ++k)
+     {
+```

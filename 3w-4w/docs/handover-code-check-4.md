@@ -38,7 +38,7 @@
 | cwnd | `TcpSocketState` `CongestionWindow`(경로별 `m_tcb`) | 가능 | `m_tcb->m_cWnd` 주기적으로 읽기(같은 값) | `cwnd_B` |
 | in-flight | `TcpSocketState` `BytesInFlight`(호출될 때만 갱신) | 부분 | 송신 버퍼 `BytesInFlight(k)` 직접 계산(서브플로우가 Active일 때만, 그 전에는 경로 목록이 없음) | `inflight_B` |
 | 손실 수 | 없음 | Trace 불가, 우회 가능 | 병목에서 실제로 버려진 패킷을 원인·방향별로 셈: 링크 손실·단절은 병목 장치 `PhyRxDrop`, 큐 드롭은 라우터의 큐 디스크(FqCoDel, `Ipv4AddressHelper`가 기본 설치) `Drop`과 장치 큐 `Drop` | `drop_data_pkts`, `drop_ack_pkts`, `qdrop_data_pkts`, `qdrop_ack_pkts` |
-| 재전송 수 | 없음 | Trace 불가, 우회 가능 | 클라이언트 IPv4 `SendOutgoing` Trace에서 STREAM 오프셋이 이미 보낸 범위 안이면 재전송으로 셈 | `retx_bytes`, `retx_frames` |
+| 재전송 수 | 없음 | Trace 불가, 우회 가능 | 클라이언트 IPv4 `SendOutgoing` Trace에서 STREAM 오프셋이 이미 보낸 범위 안이면 재전송으로 셈 | `retx_bytes`, `retx_frames`, `retx_pkts` |
 | 서브플로우 상태 | 없음(`m_subflowState`는 `TracedValue`지만 TypeId에 등록 안 됨) | Trace 불가, 직접 읽기 가능 | `m_subflowState` 직접 읽기. src가 Validating·Active만 쓰고 Closing·Closed로 바꾸는 코드가 없음 | `subflow_state` |
 | (참고) TLP·RTO·손실 타이머 | 없음 | 직접 읽기 가능 | `m_tlpCount`, `m_rtoCount`, `m_lossDetectionAlarm.IsRunning()`, `m_alarmType` | `tlp_count`, `rto_count`, `alarm_running`, `alarm_type` |
 

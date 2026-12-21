@@ -54,8 +54,8 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 ### 시계열 (`timeseries.csv`)
 
 - 실행마다 경로별 cwnd, ssthresh, in-flight, RTT 표본, 코드 SRTT와 EWMA SRTT, 혼잡 상태, TLP·RTO 횟수, 손실 감지 타이머 상태, 송·수신 바이트, 재전송 바이트, 병목 드롭을 0.1 s마다 기록한다(`--tsInterval`, `--tsLog=0`이면 끔). 열 설명은 `CHANGES.md`의 "시계열 추적".
-- `--netsim`이면 NetSimulyzer 그래프 20개(변수마다 하나 19개 + SRTT code·EWMA 비교 1개), `--anim`이면 NetAnim 노드 카운터 19개(Stats 탭)로도 볼 수 있다.
-- 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 20장, SRTT 비교 포함)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
+- `--netsim`이면 NetSimulyzer 그래프 21개(변수마다 하나 20개 + SRTT code·EWMA 비교 1개), `--anim`이면 NetAnim 노드 카운터 20개(Stats 탭)로도 볼 수 있다.
+- 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장, SRTT 비교 포함)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
 
 ### 시각화 옵션
 

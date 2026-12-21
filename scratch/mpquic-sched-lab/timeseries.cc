@@ -34,6 +34,7 @@ struct TsPath
   double rttvar = 0;
   uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
   uint64_t retxFrames = 0;
+  uint64_t retxPkts = 0;   // QUIC packets carrying at least one retransmitted STREAM frame
   uint64_t dropData = 0;   // link loss/cut drops, data direction (router B rx error model)
   uint64_t dropAck = 0;    // link loss/cut drops, ACK direction (router A rx error model)
   uint64_t qdropData = 0;  // queue drops at router A (queue disc FqCoDel + device queue), data direction
@@ -65,7 +66,7 @@ static TsState g_ts;
 enum TsSeries
 {
   TS_TX, TS_RX, TS_TX_RATE, TS_RX_RATE, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA,
-  TS_RETX_B, TS_RETX_N, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
+  TS_RETX_B, TS_RETX_N, TS_RETX_P, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
   TS_STATE, TS_N
 };
 struct TsVarDef
@@ -86,6 +87,7 @@ static const TsVarDef g_tsVar[TS_N] = {
   {"SRTT recomputed as EWMA of RTT samples per path (ms)", "SRTT EWMA ms", false},
   {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
   {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
+  {"Retransmitted QUIC packets per path (cumulative; compare with drops)", "retx packets", true},
   {"Link loss/cut drops, data direction, per path (packets, cumulative)", "drops data", true},
   {"Link loss/cut drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
   {"Queue drops at router A, data direction, per path (packets, cumulative)", "queue drops data", true},
@@ -161,6 +163,7 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
       return;
     }
   TsPath &tp = g_ts.p[iface - 1];
+  bool retxInPkt = false;
   while (c->GetSize () > 0)
     {
       QuicSubheader sub;
@@ -177,6 +180,7 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
             {
               tp.retxBytes += std::min (hi, start + len) - start;
               tp.retxFrames++;
+              retxInPkt = true;
             }
           hi = std::max (hi, start + len);
         }
@@ -185,6 +189,10 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
           break;
         }
       c->RemoveAtStart (len);
+    }
+  if (retxInPkt)
+    {
+      tp.retxPkts++;
     }
 }
 
@@ -249,7 +257,7 @@ TsSample ()
                    << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
                    << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
                    << tp.dropData << "," << tp.dropAck << "," << txRate << "," << rxRate << "," << tp.qdropData << ","
-                   << tp.qdropAck << "\n";
+                   << tp.qdropAck << "," << tp.retxPkts << "\n";
           double v[TS_N];
           v[TS_TX] = tx[k] / 1e6;
           v[TS_RX] = rx[k] / 1e6;
@@ -262,6 +270,7 @@ TsSample ()
           v[TS_SRTT_EWMA] = tp.srtt < 0 ? 0 : tp.srtt;
           v[TS_RETX_B] = tp.retxBytes / 1000.0;
           v[TS_RETX_N] = tp.retxFrames;
+          v[TS_RETX_P] = tp.retxPkts;
           v[TS_DROP_DATA] = tp.dropData;
           v[TS_DROP_ACK] = tp.dropAck;
           v[TS_QDROP_DATA] = tp.qdropData;
@@ -313,7 +322,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
               "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
               "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
-                "qdrop_data_pkts,qdrop_ack_pkts\n";
+                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
