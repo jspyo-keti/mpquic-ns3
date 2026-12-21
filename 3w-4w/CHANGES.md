@@ -753,3 +753,121 @@ index 8ab982e..b434b8d 100644
        anim->SetStartTime (Seconds (commStart + animStart));
        anim->SetStopTime (Seconds (commStart + animStop));
 ```
+
+## NetSimulyzer 모듈 v1.0.12, 링크·송신 표시 (브랜치 feat/w3-netsim-upgrade)
+
+- `contrib/netsimulyzer` 서브모듈: `v1.0.0`(a6ebf88) → `v1.0.12`(612c64d, 2024-08). `NodeConfiguration::Transmit`(v1.0.5~)와 `LogicalLink`(v1.0.12~)를 쓰기 위해서다. 최신 v1.0.18은 ns-3.36 이상 호환 검사를 전제로 해서 쓰지 않았다.
+  - configure가 설정 헤더를 바꿔 전체 재빌드(14분 7초), 오류·경고 없음. ns-3.33-dev 트리에서 빌드된다.
+  - v1.0.12는 그래프 점 라벨 기본값이 숨김(`LabelMode=Hidden`)이라 시간 라벨이 더 이상 보이지 않는다(코드 설정 불필요).
+  - v1.0.12는 point-to-point 링크를 회색 선으로 자동으로 그린다.
+- `--netsim` 3D 화면 추가:
+  - 경로마다 병목 링크(P<k>-A↔P<k>-B)에 경로 색 선(`LogicalLink`, P0 파랑, P1 빨강). 단절(`cut`)이면 회색(GRAY_50), 복구되면 경로 색으로 돌아간다(`ApplyLinkState`에서 바꿈).
+  - 송신 원(`Transmit`): 라우터 A가 병목으로 데이터를 보낼 때 경로 색 원(크기 8), 라우터 B가 ACK 방향으로 보낼 때 회색 작은 원(크기 4). 패킷마다 그리면 수만 개라 장치마다 `--netsimInterval`(기본 0.1 s)에 한 번만 그린다.
+  - NetSimulyzer는 패킷이 링크를 따라 움직이는 표시는 없다. 패킷 이동은 NetAnim(`--anim`)으로 본다.
+- 확인:
+  - ho_blackout(5 MB, maxSimTime 10): `--netsim` 켬/끔 `summary.csv`(sim_wall_s 제외), `events.csv`, `scheduler1-rx.txt` 같음. 링크 갱신 2번(시뮬레이션 3 s 회색, 5 s 파랑), 송신 원 196개.
+  - ho_fade 기본 인자: fct 13.6299541, p0 18558930, p1 7917217로 v1.0.0 때와 같고 rx 트레이스도 같다.
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 3ad95ce..41a9477 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -47,4 +47,5 @@
+ #include <iostream>
+ #include <map>
++#include <memory>
+ #include <sstream>
+ #include <string>
+@@ -198,4 +199,8 @@ static std::ofstream g_events;
+ // NetSimulyzer event log (only with --netsim); null otherwise.
+ static Ptr<netsimulyzer::LogStream> g_nsLog;
++// NetSimulyzer 3D view (only with --netsim): one logical link per bottleneck (gray while
++// cut) and throttled transmission bubbles at the routers.
++static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
++static std::vector<netsimulyzer::Color3> g_nsPathColor;
+ 
+ // Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
+@@ -278,4 +283,8 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
+   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
+            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
++  if (k < g_nsLinks.size ())
++    {
++      g_nsLinks[k]->SetColor (s.cut ? netsimulyzer::GRAY_50 : g_nsPathColor[k]);
++    }
+   if (g_nsLog)
+     {
+@@ -300,4 +309,27 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
+ }
+ 
++// Transmission bubbles (only with --netsim): at most one per interval per router device,
++// data direction at router A (path color), ACK direction at router B (gray, smaller).
++struct NsTxBubble
++{
++  Ptr<netsimulyzer::NodeConfiguration> node;
++  netsimulyzer::Color3 color;
++  double size;
++  double interval;
++  double last = -1;
++};
++
++void
++NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
++{
++  double now = Simulator::Now ().GetSeconds ();
++  if (b->last >= 0 && now - b->last < b->interval)
++    {
++      return;
++    }
++  b->last = now;
++  b->node->Transmit (Seconds (b->interval), b->size, b->color);
++}
++
+ // NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
+ // and are IP-fragmented, so frames are counted on the receiving host after reassembly
+@@ -911,4 +943,36 @@ main (int argc, char *argv[])
+       coll->Add (appTs->GetSeries ());
+ 
++      // 3D view: a colored logical link per bottleneck (the module already draws the
++      // point-to-point links in gray) and transmission bubbles.
++      netsimulyzer::LogicalLinkHelper linkHelper (nsOrch);
++      const netsimulyzer::Color3 pathColors[] = {netsimulyzer::BLUE, netsimulyzer::RED, netsimulyzer::GREEN,
++                                                 netsimulyzer::ORANGE, netsimulyzer::PURPLE};
++      g_nsPathColor.clear ();
++      g_nsLinks.clear ();
++      for (uint32_t k = 0; k < paths.size (); ++k)
++        {
++          Ptr<Node> ra = paths[k].neck.Get (0)->GetNode ();
++          Ptr<Node> rb = paths[k].neck.Get (1)->GetNode ();
++          g_nsPathColor.push_back (pathColors[k % 5]);
++          g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
++          auto dataTx = std::make_shared<NsTxBubble> ();
++          dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
++          dataTx->color = pathColors[k % 5];
++          dataTx->size = 8.0;
++          dataTx->interval = netsimInterval;
++          paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
++          auto ackTx = std::make_shared<NsTxBubble> ();
++          ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
++          ackTx->color = netsimulyzer::GRAY_50;
++          ackTx->size = 4.0;
++          ackTx->interval = netsimInterval;
++          paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, ackTx));
++        }
++      // Apply the current link state colors (the init states were applied before the links existed).
++      for (uint32_t k = 0; k < paths.size (); ++k)
++        {
++          g_nsLinks[k]->SetColor (g_nsPathColor[k]);
++        }
++
+       // ACK view: MP_ACK frames per path and link, ACK-only packets, MP_ACKs at the server.
+       const uint32_t n = paths.size ();
+@@ -999,4 +1063,5 @@ main (int argc, char *argv[])
+   Simulator::Destroy ();
+   g_nsLog = 0;
++  g_nsLinks.clear ();
+   delete anim;
+   g_events.close ();
+```
