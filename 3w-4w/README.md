@@ -13,6 +13,7 @@
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
 | `docs/handover-code-check-bug.md` | 사전 점검에서 찾은 코드 이상 1~9번(재현 조건, 영향, 세미나 수정안) |
+| `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `../scratch/mpquic-sched-lab.cc` | 새 실험 프로그램(프로파일·시나리오 CLI, `summary.csv`·`events.csv`). 변경 내용은 `CHANGES.md` |
@@ -80,11 +81,11 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 ### 알려진 제약
 
 - `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
-- `none` 기준선이 P0를 다 쓰지 못한다. MinRTT seed 1에서 wifi5g `none`은 P0 25 Mbps 중 약 10 Mbps만 썼고(drone은 20 Mbps 중 약 11 Mbps), 그래서 `none`(fct 20.6 s)이 `ho_fade`(13.6 s)보다 늦게 끝났다. 프로그램 버그는 아니다. `none`에는 이벤트가 없고, `ho_fade`의 `fade_recover`는 처음과 같은 값으로 되돌린다. QUIC 스택 쪽 원인으로 보인다(OLIA 결합, 이미 알려진 SRTT 문제 `docs/handover-code-check-bug.md` 4번). 원인은 아직 확인하지 않았다. `w3-check` 결과를 `none`과 비교해 해석하기 전에 모든 스케줄러의 경로별 처리량(`p<k>_rx_bytes`, `scheduler<N>-rx.txt`)을 먼저 확인한다.
+- `none` 기준선은 스케줄러마다 크게 다르다. RR·EAT·MinRTT-multi는 wifi5g P0를 18~20 Mbps까지 쓰지만, MinRTT·Peekaboo·BLEST·ECF는 8~14 Mbps만 쓴다(MinRTT는 seed 5개 모두 MinRTT-multi보다 1.4~2배 늦음). 프로그램 문제가 아니라 MinRTT 계열 스케줄러 동작이며, 그래서 MinRTT에서는 `none`이 `ho_fade`보다 늦게 끝날 수 있다. 핸드오버 영향은 같은 스케줄러·seed의 `none`과 비교한다. 자세한 표와 해석 규칙은 `docs/none-baseline-check.md`.
 
 ### 미정 사항
 
-- seed: 1~2주차와 같이 `RngSeedManager::SetSeed (seed)`로 seed를 바꾼다(`RngRun`은 1 고정). ns-3 권장 방식인 `SetRun`(seed 고정, run 번호만 바꿈)으로 바꿀지는 3주차 `w3-check` 5-seed 실행 전에 정해야 한다(4주차 30-seed도 같은 방식을 쓴다). 실행 뒤에 바꾸면 `w3-check` 결과를 다시 돌려야 한다.
+- seed: 1~2주차와 같이 `RngSeedManager::SetSeed (seed)`로 seed를 바꾼다(`RngRun`은 1 고정). 2026-12-21에 이 방식을 유지하기로 정했다(4주차 30-seed도 같음). 이 방식에서는 seed끼리 손실 위치가 일부 겹칠 수 있다는 점만 기억해 둔다.
 
 ### 실행 시간 측정 (Task 6, MinRTT seed 1)
 
