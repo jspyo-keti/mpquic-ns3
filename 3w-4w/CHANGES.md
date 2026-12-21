@@ -41,3 +41,42 @@
 | 그 밖의 CLI | `BVar`, `BLambda`, `MabRate`, `Select`, `Rate*`, `Delay*`, `LossRate` | 없음. `BlestVar`·`BlestLambda`·`MabRate`·`Select`는 원래 기본값(2, 100, 52428800, 3)을 그대로 넣음 |
 
 QUIC 설정(`Config::SetDefault` 버퍼 4개 40,000,000, `EnableMultipath`, `CcType`, `SocketType`, 스케줄러 속성 5개)은 원래 코드와 같다.
+
+## Task 2: 링크 상태 적용과 `events.csv`
+
+### `scratch/mpquic-sched-lab.cc` 추가 구조
+
+- `struct LinkState { rateMbps, delayMs, loss, cut }`: 경로 하나의 병목 상태.
+- `InstallErrorModels (paths)`: 경로마다 `RateErrorModel` 2개를 처음에 한 번 만들어 붙인다. 데이터 방향용은 라우터 B쪽 장치(`neck.Get(1)`) `ReceiveErrorModel`, 단절용은 라우터 A쪽 장치(`neck.Get(0)`) `ReceiveErrorModel`(평소 손실률 0). 둘 다 패킷 단위(`ERROR_UNIT_PACKET`). 이벤트 때는 `ErrorRate`만 바꾸고 다시 붙이지 않는다.
+- `ApplyLinkState (k, s, label)`: 라우터 A쪽 장치 `SetDataRate`(데이터 방향만), 채널 `Delay` = `MilliSeconds (delayMs)`(양방향), 데이터 방향 오류 모델 손실률 = `cut ? 1 : loss`, 단절용 오류 모델 = `cut ? 1 : 0`. 부를 때마다 `events.csv`에 1줄. 대역폭 0 이하, 지연 음수, 손실 [0, 1] 밖이면 `NS_FATAL_ERROR`.
+- `ScheduleLinkState (tApp, k, s, label)`: 시뮬레이션 시각 `commStart + tApp`에 `ApplyLinkState`를 예약한다. 과거 시각이면 `NS_FATAL_ERROR`. (Task 3 시나리오가 쓴다. `--scenario=none`에서는 부르지 않는다.)
+- 초기 상태: `InitialLinkState (k, spec)`이 [a, b]에서 값을 정한다(a < b일 때만 난수, 프로파일 기본값은 a = b라 난수를 쓰지 않음). 이 값으로 병목 양쪽 장치를 설치하고, 이어서 `ApplyLinkState (k, init, "init")`를 부른다(초기 설정 경로 통일).
+- 난수 스트림(경로 k): 데이터 방향 오류 모델 `UniformRandomVariable` `SetStream (1000 + 10k)`, 대역폭 `1000 + 10k + 1`, 지연 `1000 + 10k + 2`, 단절용 오류 모델 `1000 + 10k + 3`(손실률이 0 또는 1이라 결과에 영향 없음. 자동 스트림 번호를 소비하지 않게 고정).
+- `events.csv`(`--outPrefix` 아래): `t_app_s,path,label,rate_mbps,delay_ms,loss,cut`. 시각은 앱 시각이다. 초기 상태는 클라이언트 시작 전(시뮬레이션 0 s)에 적용되지만 앱 시각 0으로 적는다.
+
+### 손실 처리: `wns3-mpquic-two-path.cc`와 다른 점
+
+| 항목 | 원래 코드 | 새 코드 |
+|---|---|---|
+| 오류 모델 수 | `em` 하나를 두 병목 서버 쪽 장치(`d1d8.Get(1)`, `d6d9.Get(1)`)에 같이 걸음. 손실률·난수 스트림 공유 | 경로마다 데이터 방향 1개 + 단절용 1개. 프로파일 손실률이 경로마다 달라서 나눔 |
+| 단위 | `RateErrorModel` 기본값 바이트(`error-model.cc` 157~158). `LossRate` 0.000008 = 1500 B 패킷 약 1.2% | 패킷(`ERROR_UNIT_PACKET`). 지시서 값(0.05% 등)은 패킷 손실률이다. 바이트 단위로 0.0005면 1500 B 패킷 손실이 50%를 넘는다 |
+| 난수 스트림 | 자동 번호(오류 모델 생성 순서에 따라 바뀜) | 경로별 고정 번호(위). 다른 경로 손실률을 바꿔도 그 경로 손실 패턴(몇 번째 패킷이 버려지는지)이 바뀌지 않는다 |
+| 단절 | 없음 | 라우터 A·B쪽 장치 모두 손실 1 (양방향) |
+
+### 그 밖의 변경 (Task 1 검토 반영)
+
+- BLEST/ECF 속성: 1~2주차 sweep은 항상 `BLambda=200`, `BVar=0`(`1w-2w/scenarios.json` 기본값)을 넘겼다. 같은 조건으로 비교하려고 CLI `--BLambda`, `--BVar`를 두고 기본값을 맞췄다.
+
+```diff
+-  int bVar = 2;
+-  int bLambda = 100;
++  int bVar = 0;
++  int bLambda = 200;
++  cmd.AddValue ("BLambda", "BLEST lambda (ns3::MpQuicScheduler::BlestLambda)", bLambda);
++  cmd.AddValue ("BVar", "BLEST/ECF var (ns3::MpQuicScheduler::BlestVar)", bVar);
+```
+
+- `summary.csv` 숫자를 `std::setprecision (9)`로 쓴다(`fct_s`·`last_rx_s` µs 해상도 유지).
+- `--dataSize`: `-1`(CLI 기본값)만 프로파일 기본값. `-1`보다 작은 음수는 `NS_FATAL_ERROR`.
+- `#include <algorithm>`, `<iomanip>`, `<map>` 추가.
+- `--scenario` 기본값 줄에 Task 3에서 `ho_fade`로 바꾼다는 주석(설계 6.1).

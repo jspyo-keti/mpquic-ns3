@@ -16,7 +16,12 @@
  * Server connect address: P0 address 10.1.3.2, port 9.
  *
  * Time base: server app starts at simulation 0 s, client app at --commStart
- * (= app time 0 s). maxSimTime, fct_s, last_rx_s are app times.
+ * (= app time 0 s). maxSimTime, fct_s, last_rx_s, events.csv times are app times.
+ *
+ * Link state (ApplyLinkState): rate on the router A side device only (data
+ * direction), channel Delay (both directions), random loss on the router B side
+ * device receive error model (data direction, packet unit). A cut sets loss 1 on
+ * both bottleneck devices (both directions).
  */
 
 #include "ns3/core-module.h"
@@ -27,8 +32,11 @@
 #include "ns3/applications-module.h"
 #include "ns3/flow-monitor-module.h"
 #include <chrono>
+#include <algorithm>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -161,8 +169,118 @@ CheckInterfaceOrder (Ptr<Node> n, const std::vector<PathLinks> &paths, bool clie
     }
 }
 
-// ---- run state ----
+
+// ---- link state engine ----
+// Bottleneck state of one path. rate in Mbps, one-way delay in ms, loss as packet
+// loss rate (data direction). cut = both directions dropped (loss 1 on both devices).
+struct LinkState
+{
+  double rateMbps;
+  double delayMs;
+  double loss;
+  bool cut;
+};
+
 static double g_commStart = 1.0;
+static std::vector<PathLinks> g_paths;
+static std::vector<Ptr<RateErrorModel> > g_dataEm;  // router B side device (data direction)
+static std::vector<Ptr<RateErrorModel> > g_cutEm;   // router A side device (cut only)
+static std::ofstream g_events;
+
+// Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
+// delay 1000+10k+2, cut model 1000+10k+3 (its draws never change the outcome).
+static int64_t
+PathStream (uint32_t k, uint32_t offset)
+{
+  return 1000 + 10 * static_cast<int64_t> (k) + offset;
+}
+
+static Ptr<RateErrorModel>
+MakePacketErrorModel (int64_t stream)
+{
+  Ptr<UniformRandomVariable> uv = CreateObject<UniformRandomVariable> ();
+  uv->SetStream (stream);
+  Ptr<RateErrorModel> em = CreateObject<RateErrorModel> ();
+  em->SetAttribute ("RanVar", PointerValue (uv));
+  em->SetAttribute ("ErrorUnit", EnumValue (RateErrorModel::ERROR_UNIT_PACKET));
+  em->SetAttribute ("ErrorRate", DoubleValue (0.0));
+  return em;
+}
+
+// Creates the two error models of every path once and attaches them; events only
+// change ErrorRate afterwards.
+static void
+InstallErrorModels (const std::vector<PathLinks> &paths)
+{
+  g_paths = paths;
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      Ptr<RateErrorModel> data = MakePacketErrorModel (PathStream (k, 0));
+      Ptr<RateErrorModel> cut = MakePacketErrorModel (PathStream (k, 3));
+      paths[k].neck.Get (1)->SetAttribute ("ReceiveErrorModel", PointerValue (data));
+      paths[k].neck.Get (0)->SetAttribute ("ReceiveErrorModel", PointerValue (cut));
+      g_dataEm.push_back (data);
+      g_cutEm.push_back (cut);
+    }
+}
+
+// Initial state of path k: value in [a, b]; random draw only when a < b.
+static LinkState
+InitialLinkState (uint32_t k, const PathSpec &p)
+{
+  LinkState s = {p.rateA, p.delayA, p.loss, false};
+  if (p.rateA < p.rateB)
+    {
+      Ptr<UniformRandomVariable> rv = CreateObject<UniformRandomVariable> ();
+      rv->SetStream (PathStream (k, 1));
+      s.rateMbps = rv->GetValue (p.rateA, p.rateB);
+    }
+  if (p.delayA < p.delayB)
+    {
+      Ptr<UniformRandomVariable> rv = CreateObject<UniformRandomVariable> ();
+      rv->SetStream (PathStream (k, 2));
+      s.delayMs = rv->GetValue (p.delayA, p.delayB);
+    }
+  return s;
+}
+
+void
+ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
+{
+  if (k >= g_paths.size ())
+    {
+      NS_FATAL_ERROR ("ApplyLinkState: no path " << k);
+    }
+  if (s.rateMbps <= 0 || s.delayMs < 0 || s.loss < 0 || s.loss > 1)
+    {
+      NS_FATAL_ERROR ("ApplyLinkState: bad state for path " << k << " (" << label << ")");
+    }
+  const PathLinks &p = g_paths[k];
+  Ptr<PointToPointNetDevice> devA = DynamicCast<PointToPointNetDevice> (p.neck.Get (0));
+  devA->SetDataRate (DataRate (static_cast<uint64_t> (s.rateMbps * 1e6)));
+  devA->GetChannel ()->SetAttribute ("Delay", TimeValue (MilliSeconds (s.delayMs)));
+  g_dataEm[k]->SetAttribute ("ErrorRate", DoubleValue (s.cut ? 1.0 : s.loss));
+  g_cutEm[k]->SetAttribute ("ErrorRate", DoubleValue (s.cut ? 1.0 : 0.0));
+
+  // The initial state is applied before the client starts; it is logged at app time 0.
+  double tApp = std::max (0.0, Simulator::Now ().GetSeconds () - g_commStart);
+  g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
+           << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
+}
+
+// Schedules ApplyLinkState at simulation time commStart + tApp.
+void
+ScheduleLinkState (double tApp, uint32_t k, LinkState s, std::string label)
+{
+  Time at = Seconds (g_commStart + tApp);
+  if (tApp < 0 || at < Simulator::Now ())
+    {
+      NS_FATAL_ERROR ("ScheduleLinkState: app time " << tApp << " is in the past");
+    }
+  Simulator::Schedule (at - Simulator::Now (), &ApplyLinkState, k, s, label);
+}
+
+// ---- run state ----
 static uint64_t g_dataSize = 0;
 static uint64_t g_rxBytes = 0;
 static double g_lastRxApp = -1.0;
@@ -231,10 +349,10 @@ main (int argc, char *argv[])
   std::chrono::steady_clock::time_point wallStart = std::chrono::steady_clock::now ();
 
   std::string profile = "wifi5g";
-  std::string scenario = "none";
+  std::string scenario = "none";   // Task 3 switches the default to ho_fade (design 6.1)
   double hoStart = -1.0;          // scenario dependent; none: 2.0
   double hoDur = 2.0;
-  int64_t dataSize = -1;          // profile dependent
+  int64_t dataSize = -1;          // -1 = profile default
   double maxSimTime = 60.0;
   double commStart = 1.0;
   int schedulerType = MpQuicScheduler::ROUND_ROBIN;
@@ -242,9 +360,10 @@ main (int argc, char *argv[])
   int ccType = QuicSocketBase::OLIA;
   std::string outPrefix = ".";
 
-  // Scheduler attributes kept at wns3-mpquic-two-path.cc defaults.
-  int bVar = 2;
-  int bLambda = 100;
+  // BLEST/ECF attributes: defaults as the week 1-2 sweeps passed them
+  // (1w-2w/scenarios.json BLambda=200, BVar=0). MabRate/Select as wns3-mpquic-two-path.cc.
+  int bVar = 0;
+  int bLambda = 200;
   int mrate = 52428800;
   int mselect = 3;
 
@@ -253,12 +372,14 @@ main (int argc, char *argv[])
   cmd.AddValue ("scenario", "scenario: none", scenario);
   cmd.AddValue ("hoStart", "first event app time (s); default per scenario (2.0)", hoStart);
   cmd.AddValue ("hoDur", "handover duration (s)", hoDur);
-  cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited; default per profile", dataSize);
+  cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited, -1 = profile default", dataSize);
   cmd.AddValue ("maxSimTime", "app-time limit (s)", maxSimTime);
   cmd.AddValue ("commStart", "client app start, simulation time (s) = app time 0", commStart);
   cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo)", schedulerType);
   cmd.AddValue ("Seed", "RNG seed", seed);
   cmd.AddValue ("CcType", "congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
+  cmd.AddValue ("BLambda", "BLEST lambda (ns3::MpQuicScheduler::BlestLambda)", bLambda);
+  cmd.AddValue ("BVar", "BLEST/ECF var (ns3::MpQuicScheduler::BlestVar)", bVar);
   cmd.AddValue ("outPrefix", "output directory", outPrefix);
   cmd.Parse (argc, argv);
 
@@ -271,7 +392,11 @@ main (int argc, char *argv[])
     {
       hoStart = 2.0;
     }
-  if (dataSize < 0)
+  if (dataSize < -1)
+    {
+      NS_FATAL_ERROR ("--dataSize must be >= 0, or -1 for the profile default");
+    }
+  if (dataSize == -1)
     {
       dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
     }
@@ -318,9 +443,29 @@ main (int argc, char *argv[])
   stack.InstallQuic (cli);
   stack.InstallQuic (srv);
 
-  std::vector<PathLinks> paths = BuildTopology (cli, srv, spec);
+  // Initial link state per path (random draw only for a < b ranges). Both bottleneck
+  // devices are installed with the initial rate; events change only router A side.
+  std::vector<LinkState> init;
+  std::vector<PathSpec> installed = spec;
+  for (uint32_t k = 0; k < spec.size (); ++k)
+    {
+      init.push_back (InitialLinkState (k, spec[k]));
+      installed[k].rateA = installed[k].rateB = init[k].rateMbps;
+      installed[k].delayA = installed[k].delayB = init[k].delayMs;
+    }
+
+  std::vector<PathLinks> paths = BuildTopology (cli, srv, installed);
   CheckInterfaceOrder (cli, paths, true);
   CheckInterfaceOrder (srv, paths, false);
+
+  SystemPath::MakeDirectories (outPrefix);
+  g_events.open ((outPrefix + "/events.csv").c_str ());
+  g_events << "t_app_s,path,label,rate_mbps,delay_ms,loss,cut" << std::endl;
+  InstallErrorModels (paths);
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      ApplyLinkState (k, init[k], "init");
+    }
 
   double stopTime = commStart + maxSimTime;
   uint16_t port = 9;
@@ -337,7 +482,6 @@ main (int argc, char *argv[])
   sinkApps.Stop (Seconds (stopTime));
   sinkApps.Get (0)->TraceConnectWithoutContext ("Rx", MakeCallback (&SinkRx));
 
-  SystemPath::MakeDirectories (outPrefix);
   std::ostringstream base;
   base << outPrefix << "/scheduler" << schedulerType;
 
@@ -372,12 +516,14 @@ main (int argc, char *argv[])
   pathsFile.close ();
 
   Simulator::Destroy ();
+  g_events.close ();
   double simWall = std::chrono::duration<double> (std::chrono::steady_clock::now () - wallStart).count ();
 
   double avgThr = g_completed ? g_dataSize * 8.0 / g_fctApp / 1e6
                               : g_rxBytes * 8.0 / maxSimTime / 1e6;
 
   std::ofstream sum ((outPrefix + "/summary.csv").c_str ());
+  sum << std::setprecision (9);
   sum << "profile,scenario,scheduler_id,seed,ho_start_s,ho_dur_s,data_size,max_sim_time_s,comm_start_s,"
          "completed,fct_s,rx_bytes,last_rx_s,avg_thr_mbps";
   for (uint32_t k = 0; k < paths.size (); ++k)
