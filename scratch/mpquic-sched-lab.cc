@@ -46,6 +46,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -197,6 +198,10 @@ static std::vector<Ptr<RateErrorModel> > g_cutEm;   // router A side device (cut
 static std::ofstream g_events;
 // NetSimulyzer event log (only with --netsim); null otherwise.
 static Ptr<netsimulyzer::LogStream> g_nsLog;
+// NetSimulyzer 3D view (only with --netsim): one logical link per bottleneck (gray while
+// cut) and throttled transmission bubbles at the routers.
+static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
+static std::vector<netsimulyzer::Color3> g_nsPathColor;
 
 // Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
 // delay 1000+10k+2, cut model 1000+10k+3 (its draws never change the outcome).
@@ -277,6 +282,10 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
   double tApp = std::max (0.0, Simulator::Now ().GetSeconds () - g_commStart);
   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
+  if (k < g_nsLinks.size ())
+    {
+      g_nsLinks[k]->SetColor (s.cut ? netsimulyzer::GRAY_50 : g_nsPathColor[k]);
+    }
   if (g_nsLog)
     {
       std::ostringstream m;
@@ -297,6 +306,29 @@ void
 NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Address &)
 {
   sink->AddPacketSize (p->GetSize ());
+}
+
+// Transmission bubbles (only with --netsim): at most one per interval per router device,
+// data direction at router A (path color), ACK direction at router B (gray, smaller).
+struct NsTxBubble
+{
+  Ptr<netsimulyzer::NodeConfiguration> node;
+  netsimulyzer::Color3 color;
+  double size;
+  double interval;
+  double last = -1;
+};
+
+void
+NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
+{
+  double now = Simulator::Now ().GetSeconds ();
+  if (b->last >= 0 && now - b->last < b->interval)
+    {
+      return;
+    }
+  b->last = now;
+  b->node->Transmit (Seconds (b->interval), b->size, b->color);
 }
 
 // NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
@@ -910,6 +942,38 @@ main (int argc, char *argv[])
       sinkApps.Get (0)->TraceConnectWithoutContext ("Rx", MakeBoundCallback (&NsAppRx, appTs));
       coll->Add (appTs->GetSeries ());
 
+      // 3D view: a colored logical link per bottleneck (the module already draws the
+      // point-to-point links in gray) and transmission bubbles.
+      netsimulyzer::LogicalLinkHelper linkHelper (nsOrch);
+      const netsimulyzer::Color3 pathColors[] = {netsimulyzer::BLUE, netsimulyzer::RED, netsimulyzer::GREEN,
+                                                 netsimulyzer::ORANGE, netsimulyzer::PURPLE};
+      g_nsPathColor.clear ();
+      g_nsLinks.clear ();
+      for (uint32_t k = 0; k < paths.size (); ++k)
+        {
+          Ptr<Node> ra = paths[k].neck.Get (0)->GetNode ();
+          Ptr<Node> rb = paths[k].neck.Get (1)->GetNode ();
+          g_nsPathColor.push_back (pathColors[k % 5]);
+          g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
+          auto dataTx = std::make_shared<NsTxBubble> ();
+          dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
+          dataTx->color = pathColors[k % 5];
+          dataTx->size = 8.0;
+          dataTx->interval = netsimInterval;
+          paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
+          auto ackTx = std::make_shared<NsTxBubble> ();
+          ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
+          ackTx->color = netsimulyzer::GRAY_50;
+          ackTx->size = 4.0;
+          ackTx->interval = netsimInterval;
+          paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, ackTx));
+        }
+      // Apply the current link state colors (the init states were applied before the links existed).
+      for (uint32_t k = 0; k < paths.size (); ++k)
+        {
+          g_nsLinks[k]->SetColor (g_nsPathColor[k]);
+        }
+
       // ACK view: MP_ACK frames per path and link, ACK-only packets, MP_ACKs at the server.
       const uint32_t n = paths.size ();
       g_ack.interval = netsimInterval;
@@ -998,6 +1062,7 @@ main (int argc, char *argv[])
 
   Simulator::Destroy ();
   g_nsLog = 0;
+  g_nsLinks.clear ();
   delete anim;
   g_events.close ();
   double simWall = std::chrono::duration<double> (std::chrono::steady_clock::now () - wallStart).count ();
