@@ -1,0 +1,413 @@
+/* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
+/*
+ * mpquic-sched-lab: MPQUIC scheduler experiment program for handover scenarios.
+ *
+ * Based on scratch/wns3-mpquic-two-path.cc (QUIC settings, OLIA, buffer sizes,
+ * static routing idea). Differences: N paths built in loops, no cross-traffic
+ * nodes, no 0.1 s random re-draw loop, systematic IP plan, run summary output.
+ *
+ * Topology (path k = 0..N-1, node ids: client 0, server 1, router A 2+2k, B 3+2k):
+ *
+ *            10.<k+1>.1.0/24     10.<k+1>.2.0/24      10.<k+1>.3.0/24
+ *   client(0) ------------ A(2+2k) ============ B(3+2k) ------------ server(1)
+ *        .1   100Mbps/0ms  .2    .1  profile   .2    .1  100Mbps/0ms  .2
+ *
+ * Client and server: path k = interface k+1 (interface 0 is loopback).
+ * Server connect address: P0 address 10.1.3.2, port 9.
+ *
+ * Time base: server app starts at simulation 0 s, client app at --commStart
+ * (= app time 0 s). maxSimTime, fct_s, last_rx_s are app times.
+ */
+
+#include "ns3/core-module.h"
+#include "ns3/network-module.h"
+#include "ns3/internet-module.h"
+#include "ns3/quic-module.h"
+#include "ns3/point-to-point-module.h"
+#include "ns3/applications-module.h"
+#include "ns3/flow-monitor-module.h"
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace ns3;
+
+NS_LOG_COMPONENT_DEFINE ("MpquicSchedLab");
+
+// Link profile of one path (bottleneck A-B). Rates in Mbps, one-way delay in ms,
+// loss as packet loss rate. Range [a, b]; profile defaults use a = b (fixed).
+struct PathSpec
+{
+  double rateA, rateB, delayA, delayB, loss;
+};
+
+// Devices and endpoint addresses of one path.
+// neck.Get (0) = router A side, neck.Get (1) = router B side.
+struct PathLinks
+{
+  Ptr<Node> ra, rb;
+  NetDeviceContainer acc0, neck, acc1;
+  Ipv4Address cliAddr, srvAddr;
+};
+
+std::vector<PathSpec>
+MakeProfile (const std::string &profile)
+{
+  std::vector<PathSpec> spec;
+  if (profile == "wifi5g")
+    {
+      spec.push_back ({25, 25, 5, 5, 0.0005});   // P0 Wi-Fi
+      spec.push_back ({15, 15, 20, 20, 0.001});  // P1 5G
+    }
+  else if (profile == "drone")
+    {
+      spec.push_back ({20, 20, 6, 6, 0.0005});   // P0 indoor Wi-Fi / mesh
+      spec.push_back ({12, 12, 25, 25, 0.002});  // P1 outdoor 5G / relay
+    }
+  else
+    {
+      NS_FATAL_ERROR ("Unknown --profile '" << profile << "' (expected wifi5g | drone)");
+    }
+  return spec;
+}
+
+static Ipv4Address
+PathSubnet (uint32_t k, uint32_t segment)
+{
+  std::ostringstream os;
+  os << "10." << (k + 1) << "." << segment << ".0";
+  return Ipv4Address (os.str ().c_str ());
+}
+
+// Builds N paths in a loop. Client/server must already have their QUIC stack.
+// Routers are created here (node ids 2+2k, 3+2k when cli=0, srv=1 were created first).
+std::vector<PathLinks>
+BuildTopology (Ptr<Node> cli, Ptr<Node> srv, const std::vector<PathSpec> &spec)
+{
+  std::vector<PathLinks> paths;
+  InternetStackHelper internet;
+  Ipv4AddressHelper ipv4;
+  PointToPointHelper access;
+  access.SetDeviceAttribute ("DataRate", StringValue ("100Mbps"));
+  access.SetChannelAttribute ("Delay", StringValue ("0ms"));
+
+  for (uint32_t k = 0; k < spec.size (); ++k)
+    {
+      PathLinks p;
+      p.ra = CreateObject<Node> ();
+      p.rb = CreateObject<Node> ();
+      internet.Install (p.ra);
+      internet.Install (p.rb);
+
+      // Install and address in path order so that path k = interface k+1 on
+      // the client and on the server.
+      p.acc0 = access.Install (cli, p.ra);
+      PointToPointHelper neck;
+      neck.SetDeviceAttribute ("DataRate", DataRateValue (DataRate (static_cast<uint64_t> (spec[k].rateA * 1e6))));
+      neck.SetChannelAttribute ("Delay", TimeValue (MilliSeconds (spec[k].delayA)));
+      p.neck = neck.Install (p.ra, p.rb);
+      p.acc1 = access.Install (p.rb, srv);
+
+      ipv4.SetBase (PathSubnet (k, 1), "255.255.255.0");
+      Ipv4InterfaceContainer i1 = ipv4.Assign (p.acc0);
+      ipv4.SetBase (PathSubnet (k, 2), "255.255.255.0");
+      ipv4.Assign (p.neck);
+      ipv4.SetBase (PathSubnet (k, 3), "255.255.255.0");
+      Ipv4InterfaceContainer i3 = ipv4.Assign (p.acc1);
+
+      p.cliAddr = i1.GetAddress (0);   // 10.<k+1>.1.1
+      p.srvAddr = i3.GetAddress (1);   // 10.<k+1>.3.2
+      paths.push_back (p);
+    }
+
+  // Static host routes on the endpoints; routers use global routing.
+  Ipv4StaticRoutingHelper staticHelper;
+  Ptr<Ipv4StaticRouting> cliRt = staticHelper.GetStaticRouting (cli->GetObject<Ipv4> ());
+  Ptr<Ipv4StaticRouting> srvRt = staticHelper.GetStaticRouting (srv->GetObject<Ipv4> ());
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      std::ostringstream raAddr, rbAddr;
+      raAddr << "10." << (k + 1) << ".1.2";
+      rbAddr << "10." << (k + 1) << ".3.1";
+      cliRt->AddHostRouteTo (paths[k].srvAddr, Ipv4Address (raAddr.str ().c_str ()), k + 1);
+      srvRt->AddHostRouteTo (paths[k].cliAddr, Ipv4Address (rbAddr.str ().c_str ()), k + 1);
+    }
+  Ipv4GlobalRoutingHelper::PopulateRoutingTables ();
+  return paths;
+}
+
+// QUIC multipath maps path k to interface k+1; abort if the order is wrong.
+void
+CheckInterfaceOrder (Ptr<Node> n, const std::vector<PathLinks> &paths, bool client)
+{
+  Ptr<Ipv4> ip = n->GetObject<Ipv4> ();
+  if (ip->GetNInterfaces () != paths.size () + 1)
+    {
+      NS_FATAL_ERROR ("Node " << n->GetId () << " has " << ip->GetNInterfaces ()
+                      << " interfaces, expected " << paths.size () + 1);
+    }
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      Ipv4Address want = client ? paths[k].cliAddr : paths[k].srvAddr;
+      Ipv4Address got = ip->GetAddress (k + 1, 0).GetLocal ();
+      if (got != want)
+        {
+          NS_FATAL_ERROR ((client ? "Client" : "Server") << " interface " << k + 1
+                          << " has " << got << ", expected path " << k << " address " << want);
+        }
+    }
+}
+
+// ---- run state ----
+static double g_commStart = 1.0;
+static uint64_t g_dataSize = 0;
+static uint64_t g_rxBytes = 0;
+static double g_lastRxApp = -1.0;
+static bool g_completed = false;
+static double g_fctApp = 0.0;
+
+static void
+SinkRx (Ptr<const Packet> pkt, const Address &)
+{
+  g_rxBytes += pkt->GetSize ();
+  g_lastRxApp = Simulator::Now ().GetSeconds () - g_commStart;
+  if (g_dataSize > 0 && !g_completed && g_rxBytes >= g_dataSize)
+    {
+      g_completed = true;
+      g_fctApp = g_lastRxApp;
+      Simulator::Stop (Seconds (1.0));
+    }
+}
+
+// Path of a data-direction flow (client -> server), or -1. Path = second octet - 1.
+static int
+DataFlowPath (const Ipv4FlowClassifier::FiveTuple &t, const std::vector<PathLinks> &paths)
+{
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      if (t.destinationAddress == paths[k].srvAddr)
+        {
+          int path = static_cast<int> ((t.destinationAddress.Get () >> 16) & 0xff) - 1;
+          int srcPath = static_cast<int> ((t.sourceAddress.Get () >> 16) & 0xff) - 1;
+          if (srcPath != path)
+            {
+              NS_LOG_WARN ("Flow " << t.sourceAddress << " -> " << t.destinationAddress
+                           << " crosses paths");
+            }
+          return path;
+        }
+    }
+  return -1;
+}
+
+// Same 6 columns as wns3-mpquic-two-path.cc, for every data-direction flow, every 50 ms.
+static void
+ThroughputMonitor (FlowMonitorHelper *fmhelper, Ptr<FlowMonitor> flowMon,
+                   Ptr<OutputStreamWrapper> stream, const std::vector<PathLinks> *paths)
+{
+  std::map<FlowId, FlowMonitor::FlowStats> flowStats = flowMon->GetFlowStats ();
+  Ptr<Ipv4FlowClassifier> classing = DynamicCast<Ipv4FlowClassifier> (fmhelper->GetClassifier ());
+  for (std::map<FlowId, FlowMonitor::FlowStats>::const_iterator s = flowStats.begin (); s != flowStats.end (); ++s)
+    {
+      if (DataFlowPath (classing->FindFlow (s->first), *paths) < 0)
+        {
+          continue;
+        }
+      double dur = s->second.timeLastRxPacket.GetSeconds () - s->second.timeFirstRxPacket.GetSeconds ();
+      double thr = dur > 0 ? s->second.rxBytes * 8 / 1024 / 1024 / dur : 0.0;
+      *stream->GetStream () << s->first << "\t" << Simulator::Now ().GetSeconds () << "\t"
+                            << s->second.rxBytes << "\t" << s->second.rxPackets << "\t"
+                            << s->second.lastDelay.GetMilliSeconds () << "\t" << thr << std::endl;
+    }
+  Simulator::Schedule (Seconds (0.05), &ThroughputMonitor, fmhelper, flowMon, stream, paths);
+}
+
+int
+main (int argc, char *argv[])
+{
+  std::chrono::steady_clock::time_point wallStart = std::chrono::steady_clock::now ();
+
+  std::string profile = "wifi5g";
+  std::string scenario = "none";
+  double hoStart = -1.0;          // scenario dependent; none: 2.0
+  double hoDur = 2.0;
+  int64_t dataSize = -1;          // profile dependent
+  double maxSimTime = 60.0;
+  double commStart = 1.0;
+  int schedulerType = MpQuicScheduler::ROUND_ROBIN;
+  int seed = 1;
+  int ccType = QuicSocketBase::OLIA;
+  std::string outPrefix = ".";
+
+  // Scheduler attributes kept at wns3-mpquic-two-path.cc defaults.
+  int bVar = 2;
+  int bLambda = 100;
+  int mrate = 52428800;
+  int mselect = 3;
+
+  CommandLine cmd;
+  cmd.AddValue ("profile", "link profile: wifi5g | drone", profile);
+  cmd.AddValue ("scenario", "scenario: none", scenario);
+  cmd.AddValue ("hoStart", "first event app time (s); default per scenario (2.0)", hoStart);
+  cmd.AddValue ("hoDur", "handover duration (s)", hoDur);
+  cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited; default per profile", dataSize);
+  cmd.AddValue ("maxSimTime", "app-time limit (s)", maxSimTime);
+  cmd.AddValue ("commStart", "client app start, simulation time (s) = app time 0", commStart);
+  cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo)", schedulerType);
+  cmd.AddValue ("Seed", "RNG seed", seed);
+  cmd.AddValue ("CcType", "congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
+  cmd.AddValue ("outPrefix", "output directory", outPrefix);
+  cmd.Parse (argc, argv);
+
+  std::vector<PathSpec> spec = MakeProfile (profile);
+  if (scenario != "none")
+    {
+      NS_FATAL_ERROR ("Unknown --scenario '" << scenario << "' (expected none)");
+    }
+  if (hoStart < 0)
+    {
+      hoStart = 2.0;
+    }
+  if (dataSize < 0)
+    {
+      dataSize = (profile == "wifi5g") ? 25000000 : 20000000;
+    }
+  if (maxSimTime <= 0 || commStart < 0)
+    {
+      NS_FATAL_ERROR ("--maxSimTime must be > 0 and --commStart >= 0");
+    }
+  g_commStart = commStart;
+  g_dataSize = static_cast<uint64_t> (dataSize);
+
+  Time::SetResolution (Time::NS);
+  RngSeedManager::SetSeed (seed);
+
+  TypeId ccTypeId = MpQuicCongestionOps::GetTypeId ();
+  if (ccType == QuicSocketBase::OLIA)
+    {
+      ccTypeId = MpQuicCongestionOps::GetTypeId ();
+    }
+  if (ccType == QuicSocketBase::QuicNewReno)
+    {
+      ccTypeId = QuicCongestionOps::GetTypeId ();
+    }
+
+  Config::SetDefault ("ns3::QuicSocketBase::SocketSndBufSize", UintegerValue (40000000));
+  Config::SetDefault ("ns3::QuicStreamBase::StreamSndBufSize", UintegerValue (40000000));
+  Config::SetDefault ("ns3::QuicSocketBase::SocketRcvBufSize", UintegerValue (40000000));
+  Config::SetDefault ("ns3::QuicStreamBase::StreamRcvBufSize", UintegerValue (40000000));
+
+  Config::SetDefault ("ns3::QuicSocketBase::EnableMultipath", BooleanValue (true));
+  Config::SetDefault ("ns3::QuicSocketBase::CcType", IntegerValue (ccType));
+  Config::SetDefault ("ns3::QuicL4Protocol::SocketType", TypeIdValue (ccTypeId));
+  Config::SetDefault ("ns3::MpQuicScheduler::SchedulerType", IntegerValue (schedulerType));
+  Config::SetDefault ("ns3::MpQuicScheduler::BlestVar", UintegerValue (bVar));
+  Config::SetDefault ("ns3::MpQuicScheduler::BlestLambda", UintegerValue (bLambda));
+  Config::SetDefault ("ns3::MpQuicScheduler::MabRate", UintegerValue (mrate));
+  Config::SetDefault ("ns3::MpQuicScheduler::Select", UintegerValue (mselect));
+
+  // Node 0 = client, node 1 = server; routers get 2+2k, 3+2k in BuildTopology.
+  NodeContainer ends;
+  ends.Create (2);
+  Ptr<Node> cli = ends.Get (0);
+  Ptr<Node> srv = ends.Get (1);
+  QuicHelper stack;
+  stack.InstallQuic (cli);
+  stack.InstallQuic (srv);
+
+  std::vector<PathLinks> paths = BuildTopology (cli, srv, spec);
+  CheckInterfaceOrder (cli, paths, true);
+  CheckInterfaceOrder (srv, paths, false);
+
+  double stopTime = commStart + maxSimTime;
+  uint16_t port = 9;
+
+  MpquicBulkSendHelper source ("ns3::QuicSocketFactory", InetSocketAddress (paths[0].srvAddr, port));
+  source.SetAttribute ("MaxBytes", UintegerValue (g_dataSize));
+  ApplicationContainer sourceApps = source.Install (cli);
+  sourceApps.Start (Seconds (commStart));
+  sourceApps.Stop (Seconds (stopTime));
+
+  PacketSinkHelper sink ("ns3::QuicSocketFactory", InetSocketAddress (Ipv4Address::GetAny (), port));
+  ApplicationContainer sinkApps = sink.Install (srv);
+  sinkApps.Start (Seconds (0.0));
+  sinkApps.Stop (Seconds (stopTime));
+  sinkApps.Get (0)->TraceConnectWithoutContext ("Rx", MakeCallback (&SinkRx));
+
+  SystemPath::MakeDirectories (outPrefix);
+  std::ostringstream base;
+  base << outPrefix << "/scheduler" << schedulerType;
+
+  AsciiTraceHelper asciiTraceHelper;
+  Ptr<OutputStreamWrapper> stream = asciiTraceHelper.CreateFileStream (base.str () + "-rx.txt");
+
+  FlowMonitorHelper flowmon;
+  Ptr<FlowMonitor> monitor = flowmon.InstallAll ();
+  ThroughputMonitor (&flowmon, monitor, stream, &paths);
+
+  Simulator::Stop (Seconds (stopTime));
+  Simulator::Run ();
+  double simEnd = Simulator::Now ().GetSeconds ();
+
+  // Per-path server-side bytes from data-direction flows.
+  monitor->CheckForLostPackets ();
+  Ptr<Ipv4FlowClassifier> classifier = DynamicCast<Ipv4FlowClassifier> (flowmon.GetClassifier ());
+  FlowMonitor::FlowStatsContainer stats = monitor->GetFlowStats ();
+  std::vector<uint64_t> pathRx (paths.size (), 0);
+  std::ofstream pathsFile ((base.str () + "-paths.txt").c_str ());
+  pathsFile << "path flowId" << std::endl;
+  for (FlowMonitor::FlowStatsContainer::const_iterator i = stats.begin (); i != stats.end (); ++i)
+    {
+      int k = DataFlowPath (classifier->FindFlow (i->first), paths);
+      if (k < 0 || k >= static_cast<int> (paths.size ()))
+        {
+          continue;
+        }
+      pathRx[k] += i->second.rxBytes;
+      pathsFile << k << " " << i->first << std::endl;
+    }
+  pathsFile.close ();
+
+  Simulator::Destroy ();
+  double simWall = std::chrono::duration<double> (std::chrono::steady_clock::now () - wallStart).count ();
+
+  double avgThr = g_completed ? g_dataSize * 8.0 / g_fctApp / 1e6
+                              : g_rxBytes * 8.0 / maxSimTime / 1e6;
+
+  std::ofstream sum ((outPrefix + "/summary.csv").c_str ());
+  sum << "profile,scenario,scheduler_id,seed,ho_start_s,ho_dur_s,data_size,max_sim_time_s,comm_start_s,"
+         "completed,fct_s,rx_bytes,last_rx_s,avg_thr_mbps";
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      sum << ",p" << k << "_rx_bytes";
+    }
+  sum << ",sim_wall_s" << std::endl;
+  sum << profile << "," << scenario << "," << schedulerType << "," << seed << ","
+      << hoStart << "," << hoDur << "," << g_dataSize << "," << maxSimTime << "," << commStart << ","
+      << (g_completed ? 1 : 0) << ",";
+  if (g_completed)
+    {
+      sum << g_fctApp;
+    }
+  sum << "," << g_rxBytes << ",";
+  if (g_lastRxApp >= 0)
+    {
+      sum << g_lastRxApp;
+    }
+  sum << "," << avgThr;
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      sum << "," << pathRx[k];
+    }
+  sum << "," << simWall << std::endl;
+  sum.close ();
+
+  std::cout << "mpquic-sched-lab: profile=" << profile << " scenario=" << scenario
+            << " scheduler=" << schedulerType << " seed=" << seed
+            << " completed=" << (g_completed ? 1 : 0) << " rx_bytes=" << g_rxBytes
+            << " sim_end_app_s=" << simEnd - commStart << std::endl;
+  return 0;
+}
