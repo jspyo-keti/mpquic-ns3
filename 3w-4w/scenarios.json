@@ -1,0 +1,188 @@
+{
+  "_comment": [
+    "Scenario presets for 3w-4w/run_sweep.py (program build/scratch/mpquic-sched-lab, plan/handover-scenario-design.md 6.1-6.3).",
+    "A scenario entry is a set of program arguments: profile, scenario, hoStart, hoDur, dataSize, maxSimTime, commStart, CcType, BLambda, BVar",
+    "(PROGRAM_ARGS in run_sweep.py). Keys in \"defaults\" that are program arguments apply to every entry; \"params\" override them;",
+    "\"base\" inherits another entry. --set KEY=VALUE overrides a program argument for all entries (e.g. --set profile=drone).",
+    "Times are app time (s): the client app starts at sim time commStart (1.0 s) = app time 0.",
+    "dataSize is not set here: the program picks it from the profile (wifi5g 25,000,000 B, drone 20,000,000 B; ho_long 75,000,000 / 60,000,000).",
+    "Use --set dataSize=... to change it; summary.csv records the value used (data_size).",
+    "hoStart: 2.0 for ho_fade/ho_blackout/ho_mbb_emul, 5.0 for ho_long (program defaults, written out here). none has no event.",
+    "BLambda 200 / BVar 0 (BLEST/ECF scheduler parameters) are the week 1-2 defaults; they are program arguments of",
+    "mpquic-sched-lab (--BLambda, --BVar) and run_sweep.py passes them on every run, like week 1-2.",
+    "Groups: w3-check = {wifi5g, drone} x {none, ho_fade, ho_blackout, ho_mbb_emul}; w3-sens = ho_blackout x hoDur {0.5, 2.0, 4.0}",
+    "x {wifi5g, drone}; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
+  ],
+  "defaults": {
+    "program": "mpquic-sched-lab",
+    "profile": "wifi5g",
+    "hoDur": 2.0,
+    "maxSimTime": 60,
+    "commStart": 1.0,
+    "CcType": 1,
+    "BLambda": 200,
+    "BVar": 0
+  },
+  "groups": {
+    "w3-check": [
+      "wifi5g_none",
+      "wifi5g_ho_fade",
+      "wifi5g_ho_blackout",
+      "wifi5g_ho_mbb_emul",
+      "drone_none",
+      "drone_ho_fade",
+      "drone_ho_blackout",
+      "drone_ho_mbb_emul"
+    ],
+    "w3-sens": [
+      "wifi5g_ho_blackout_d0.5",
+      "wifi5g_ho_blackout_d2.0",
+      "wifi5g_ho_blackout_d4.0",
+      "drone_ho_blackout_d0.5",
+      "drone_ho_blackout_d2.0",
+      "drone_ho_blackout_d4.0"
+    ],
+    "w4-main": [],
+    "w4-long": []
+  },
+  "scenarios": {
+    "none": {
+      "desc": "no event: profile links unchanged for the whole run (baseline for the handover runs) (profile from defaults or --set profile=...)",
+      "params": {
+        "scenario": "none"
+      }
+    },
+    "ho_fade": {
+      "desc": "H1 soft HO: P0 degrades in 4 steps from hoStart over hoDur (hoDur/4 apart), back to normal at hoStart+hoDur+3 (profile from defaults or --set profile=...)",
+      "params": {
+        "scenario": "ho_fade",
+        "hoStart": 2.0
+      }
+    },
+    "ho_blackout": {
+      "desc": "H2 BBM: P0 cut both ways (loss 1) at hoStart, normal again at hoStart+hoDur (profile from defaults or --set profile=...)",
+      "params": {
+        "scenario": "ho_blackout",
+        "hoStart": 2.0
+      }
+    },
+    "ho_mbb_emul": {
+      "desc": "H3 MBB by link emulation (no path add/remove): P1 weak 5G from 0 s, normal at hoStart, P0 to last ho_fade step at hoStart+hoDur, P0 cut at hoStart+hoDur+1 (no recovery) (profile from defaults or --set profile=...)",
+      "params": {
+        "scenario": "ho_mbb_emul",
+        "hoStart": 2.0
+      }
+    },
+    "ho_long": {
+      "desc": "H4 long transfer: P0 ho_fade step 2 at hoStart, cut at hoStart+10, step 2 again at hoStart+10+hoDur, P1 shield (wifi5g 2.5 Mbps/72 ms/6% loss, drone 2 Mbps/90 ms/6%; degraded, not a cut) + P0 normal at hoStart+20 (week 4) (profile from defaults or --set profile=...)",
+      "params": {
+        "scenario": "ho_long",
+        "hoStart": 5.0
+      }
+    },
+    "wifi5g_none": {
+      "base": "none",
+      "desc": "wifi5g: none",
+      "params": {
+        "profile": "wifi5g"
+      }
+    },
+    "wifi5g_ho_fade": {
+      "base": "ho_fade",
+      "desc": "wifi5g: ho_fade",
+      "params": {
+        "profile": "wifi5g"
+      }
+    },
+    "wifi5g_ho_blackout": {
+      "base": "ho_blackout",
+      "desc": "wifi5g: ho_blackout",
+      "params": {
+        "profile": "wifi5g"
+      }
+    },
+    "wifi5g_ho_mbb_emul": {
+      "base": "ho_mbb_emul",
+      "desc": "wifi5g: ho_mbb_emul",
+      "params": {
+        "profile": "wifi5g"
+      }
+    },
+    "drone_none": {
+      "base": "none",
+      "desc": "drone: none",
+      "params": {
+        "profile": "drone"
+      }
+    },
+    "drone_ho_fade": {
+      "base": "ho_fade",
+      "desc": "drone: ho_fade",
+      "params": {
+        "profile": "drone"
+      }
+    },
+    "drone_ho_blackout": {
+      "base": "ho_blackout",
+      "desc": "drone: ho_blackout",
+      "params": {
+        "profile": "drone"
+      }
+    },
+    "drone_ho_mbb_emul": {
+      "base": "ho_mbb_emul",
+      "desc": "drone: ho_mbb_emul",
+      "params": {
+        "profile": "drone"
+      }
+    },
+    "wifi5g_ho_blackout_d0.5": {
+      "base": "ho_blackout",
+      "desc": "wifi5g: ho_blackout, cut length hoDur=0.5 s",
+      "params": {
+        "profile": "wifi5g",
+        "hoDur": 0.5
+      }
+    },
+    "wifi5g_ho_blackout_d2.0": {
+      "base": "ho_blackout",
+      "desc": "wifi5g: ho_blackout, cut length hoDur=2.0 s",
+      "params": {
+        "profile": "wifi5g",
+        "hoDur": 2.0
+      }
+    },
+    "wifi5g_ho_blackout_d4.0": {
+      "base": "ho_blackout",
+      "desc": "wifi5g: ho_blackout, cut length hoDur=4.0 s",
+      "params": {
+        "profile": "wifi5g",
+        "hoDur": 4.0
+      }
+    },
+    "drone_ho_blackout_d0.5": {
+      "base": "ho_blackout",
+      "desc": "drone: ho_blackout, cut length hoDur=0.5 s",
+      "params": {
+        "profile": "drone",
+        "hoDur": 0.5
+      }
+    },
+    "drone_ho_blackout_d2.0": {
+      "base": "ho_blackout",
+      "desc": "drone: ho_blackout, cut length hoDur=2.0 s",
+      "params": {
+        "profile": "drone",
+        "hoDur": 2.0
+      }
+    },
+    "drone_ho_blackout_d4.0": {
+      "base": "ho_blackout",
+      "desc": "drone: ho_blackout, cut length hoDur=4.0 s",
+      "params": {
+        "profile": "drone",
+        "hoDur": 4.0
+      }
+    }
+  }
+}
