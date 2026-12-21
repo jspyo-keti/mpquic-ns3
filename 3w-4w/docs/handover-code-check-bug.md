@@ -1,0 +1,353 @@
+# 사전 점검: 점검 중 발견한 코드 이상 (고치지 않고 기록)
+
+사전 점검 ①~④를 하면서 찾은 코드 이상 9건을 한곳에 모았다. 모두 `src/quic`을 **고치지 않고** 기록만 한다. 1~2주차 실험은 모두 이 동작 그대로 돌았으므로, 고치면 1~2주차 기준선과 직접 비교할 수 없다. 처리 방향(시뮬레이터 패치 vs 시나리오 범위 조정)은 3주차 중간 세미나에서 정한다.
+
+- 코드 줄 번호는 브랜치 `feat/w3-w4-handover` 기준이다. 파일 이름만 적은 것은 `src/quic/model/` 아래 파일이다.
+- "확인 수준"은 다음 셋으로 나눈다.
+  - 코드: 코드를 읽어서 확인했다.
+  - 실행: 실제로 실행해서 확인했다(시드 1, 1회. 아래 "실행 확인 조건" 참고).
+  - 추정: 코드상 가능성만 있고 실행으로 확인하지 않았다.
+
+## 요약
+
+| # | 항목 | 위치 | 의도 | 실제 동작 | 확인 수준 |
+|---|---|---|---|---|---|
+| 1 | RTO 백오프 | `quic-socket-base.cc` 1453 | 2ⁿ배로 증가 | `^`가 XOR → 실제 간격 ×2, ×2, ×3, ×0, ×1. **네 번째 RTO가 즉시 울림** | 코드 |
+| 2 | 핸드셰이크 타이머 백오프 | `quic-socket-base.cc` 1429 | 2ⁿ배로 증가 | 같은 XOR | 코드 |
+| 3 | TLP 대기 시간 | `quic-socket-base.cc` 1443 | 1.5 × SRTT | 정수 나눗셈 → 1 × SRTT | 코드 |
+| 4 | SRTT·RTTVAR 갱신 | `mp-quic-congestion-ops.cc` 174~175, `quic-congestion-ops.cc` 170~171 | 7/8·1/8 가중 평균 | 계수가 정수 나눗셈으로 0 → **SRTT가 최근 표본과 0을 번갈아 가짐**, TLP·RTO가 최소값으로 자주 떨어짐 | 코드, 실행 |
+| 5 | 시간 기반 손실 판정 비율 | `quic-socket-base.cc` 177, 419 | 9/8 | 정수 나눗셈 → 1.0 (판정이 꺼져 있어 지금은 영향 없음) | 코드 |
+| 6 | TLP 횟수 증가 순서 | `quic-socket-base.cc` 1542~1543 | TLP 2회 뒤 RTO | 세 번째 타이머가 아무 동작도 하지 않음 → **완전 단절 시 RTO에 도달하지 못함** | 코드, 실행 |
+| 7 | 경로 번호 매핑 | `quic-socket-base.cc` 1044~1048, `mp-quic-scheduler.cc` 113 | 경로 번호 사용 | 활성 경로 목록의 순번을 경로 번호로 씀 → 실행 중 경로를 빼면 번호가 밀림 | 코드 |
+| 8 | ACK 전용 패킷 판별 | `quic-l5-protocol.cc` 259 | MP_ACK도 ACK로 판별 | 일반 ACK만 봄 → MP_ACK만 담은 패킷에도 ACK 전송 (RFC 9000 §13.2.1 위반) | 코드, 실행(로그 집계) |
+| 9 | 소켓 Trace 연결 | `mp-quic-path-manager.cc` 89~94, 139~144 | 경로별 연결 | 경로 0 외 모든 경로를 같은 Trace에 연결, 서버 쪽 경로는 연결 안 됨 | 코드 |
+
+### 실행 확인 조건
+
+- 시나리오: dominating(P0 5 Mbps/50 ms, P1 10 Mbps/10 ms), MinRTT, OLIA, 5,242,800 B, seed 1.
+- 급단절: 3.0~8.0 s 동안 P1 중간 링크(n6–n9) 양쪽 장치의 수신 손실률 1(양방향 완전 단절), 8 s에 원래 손실률로 복구.
+- 비교용으로 같은 시드에서 단절 없이 한 번 더 실행했다.
+- 저장소 파일은 바꾸지 않았다. `scratch/wns3-mpquic-two-path.cc`를 복사해 단절과 관찰 기능(1 ms마다 클라이언트 경로 상태 기록, 링크별 송신 패킷, 앱 수신 바이트)만 붙인 별도 프로그램을 컨테이너 `/tmp/abrupt`에서 따로 컴파일해 돌렸다. `NS_LOG=QuicSocketBase=level_info`를 켰다.
+- 재현 명령: `cd /tmp/abrupt/brk && LD_LIBRARY_PATH=/workspace/mpquic/build/lib ../abrupt-break-test --Seed=1 --BreakPath=1 --BreakStart=3 --BreakEnd=8`
+
+---
+
+## 1. RTO 백오프: `^`가 XOR
+
+```cpp
+// quic-socket-base.cc  SetReTxTimeout
+1447    else
+1448      {
+1449        NS_LOG_LOGIC ("RTO");
+1450        alarmDuration = m_subflows[pathId]->m_tcb->m_smoothedRtt + 4 * m_subflows[pathId]->m_tcb->m_rttVar
+1451                      + m_subflows[pathId]->m_tcb->m_maxAckDelay;
+1452        alarmDuration = std::max (alarmDuration, m_subflows[pathId]->m_tcb->m_kMinRTOTimeout);
+1453        alarmDuration = alarmDuration * (2 ^ m_subflows[pathId]->m_tcb->m_rtoCount);
+1454        m_subflows[pathId]->m_tcb->m_alarmType = 3;
+1455      }
+```
+
+- 의도는 `2`의 `m_rtoCount` 제곱(1, 2, 4, 8, …)배다. C++에서 `^`는 거듭제곱이 아니라 비트 XOR이다.
+- `2 ^ n`은 n = 0, 1, 2, 3, 4, 5, 6, 7일 때 2, 3, 0, 1, 6, 7, 4, 5다.
+- RTO가 울리면 패킷 2개를 보내는데(`ReTxTimeout` 1545~1571), 보낼 때마다 `SendDataPacket` → `SetReTxTimeout`으로 타이머를 다시 건다. `m_rtoCount++`(1570)는 그 뒤에 있다. 그래서 n번째 RTO 뒤 타이머는 증가 전 횟수로 계산되고, 실제 간격은 다음과 같다.
+
+| RTO 순서 | 타이머 계산에 쓰인 `m_rtoCount` | 배수 |
+|---|---|---|
+| 첫 RTO까지 | 0 | ×2 |
+| 1번째 RTO 뒤 | 0 | ×2 |
+| 2번째 RTO 뒤 | 1 | ×3 |
+| 3번째 RTO 뒤 | 2 | **×0 (즉시)** |
+| 4번째 RTO 뒤 | 3 | ×1 |
+
+- 영향: 연속 RTO 간격이 지수로 늘지 않고 불규칙하다. 네 번째 RTO는 대기 없이 바로 울린다. 다만 지금은 6번 문제 때문에 완전 단절 시 RTO 단계까지 가지 못하는 경우가 있다.
+- 수정안: `alarmDuration * (1 << m_rtoCount)`. 횟수가 커질 때의 상한도 함께 정해야 한다.
+
+## 2. 핸드셰이크 타이머 백오프: 같은 XOR
+
+```cpp
+// quic-socket-base.cc  SetReTxTimeout
+1427        alarmDuration = std::max (alarmDuration + m_subflows[pathId]->m_tcb->m_maxAckDelay,
+1428                                  m_subflows[pathId]->m_tcb->m_kMinTLPTimeout);
+1429        alarmDuration = alarmDuration * (2 ^ m_subflows[pathId]->m_tcb->m_handshakeCount);
+1430        m_subflows[pathId]->m_tcb->m_alarmType = 0;
+```
+
+- 1번과 같은 XOR이다.
+- 영향: 핸드셰이크 재전송 자체가 구현되어 있지 않아(`ReTxTimeout` 1499~1504, `RetransmitAllHandshakePackets` 1502줄 주석 처리) 지금 실험에서는 의미가 없다. 핸드셰이크 손실을 다루게 되면 문제가 된다.
+- 수정안: `(1 << m_handshakeCount)`.
+
+## 3. TLP 대기 시간: `3 / 2`가 정수 나눗셈
+
+```cpp
+// quic-socket-base.cc  SetReTxTimeout
+1439    else if (m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs)
+1440      {
+...
+1443        alarmDuration = std::max ((3 / 2) * m_subflows[pathId]->m_tcb->m_smoothedRtt + m_subflows[pathId]->m_tcb->m_maxAckDelay,
+1444                                  m_subflows[pathId]->m_tcb->m_kMinTLPTimeout);
+1445        m_subflows[pathId]->m_tcb->m_alarmType = 2;
+```
+
+- `3 / 2`는 정수끼리의 나눗셈이라 1이다. TLP 대기 시간은 1.5 × SRTT가 아니라 1 × SRTT이고, 하한은 `kMinTLPTimeout` 10 ms(422)다.
+- `m_maxAckDelay`는 갱신 코드가 주석 처리되어(`mp-quic-congestion-ops.cc` 157~160) 항상 0이다.
+- 영향: TLP가 의도보다 이르게 울린다. 4번 때문에 SRTT가 0이면 10 ms로 떨어진다.
+- 수정안: `m_smoothedRtt * 3 / 2` 또는 `1.5 * m_smoothedRtt` (컴파일 확인 안 함).
+
+## 4. SRTT·RTTVAR 갱신: 계수가 모두 0
+
+```cpp
+// mp-quic-congestion-ops.cc  UpdateRtt  (quic-congestion-ops.cc 161~172도 같음)
+165    if (tcbd->m_smoothedRtt == Seconds (0))
+166      {
+167        tcbd->m_smoothedRtt = latestRtt;
+168        tcbd->m_rttVar = latestRtt / 2;
+169      }
+170    else
+171      {
+172        Time rttVarSample = Time (
+173          std::abs ((tcbd->m_smoothedRtt - latestRtt).GetDouble ()));
+174        tcbd->m_rttVar = 3 / 4 * tcbd->m_rttVar + 1 / 4 * rttVarSample;
+175        tcbd->m_smoothedRtt = 7 / 8 * tcbd->m_smoothedRtt + 1 / 8 * latestRtt;
+176      }
+```
+
+- `3 / 4`, `1 / 4`, `7 / 8`, `1 / 8`이 모두 정수 나눗셈이라 0이다. 그래서 다음이 반복된다.
+  1. SRTT가 0이면 165줄 분기로 SRTT = 최근 표본, RTTVAR = 표본/2.
+  2. 다음 표본에서 174~175줄이 SRTT = 0, RTTVAR = 0으로 만든다.
+  3. 그다음 표본에서 다시 1번.
+- 영향
+  - SRTT가 평균이 아니라 "최근 표본"과 "0"을 번갈아 가진다.
+  - SRTT가 0일 때 TLP 대기 시간은 10 ms(`kMinTLPTimeout`), RTO는 200 ms(`kMinRTOTimeout`)로 떨어진다.
+  - SRTT를 읽는 스케줄러(MinRTT 등)는 0과 표본값을 번갈아 보게 된다. 연구실 스케줄러 5·6번은 이 때문에 자체 EWMA를 쓴다(`mp-quic-scheduler.cc` 347~350 주석).
+  - ④ 시계열 수집에서도 `m_smoothedRtt`를 그대로 쓸 수 없다. RTT 표본으로 직접 계산해야 한다.
+- 실행 확인: 급단절 실행에서 P1 SRTT가 2.951 s에 0 ms, 2.986 s에 21 ms였다. 그에 따라 TLP 타이머 간격도 약 10 ms(2.955 → 2.965 → 2.975 s)와 약 21 ms(2.986 → 3.008 → 3.029 s)로 바뀌었다.
+- 수정안: `tcbd->m_rttVar = (tcbd->m_rttVar * 3 + rttVarSample) / 4;`, `tcbd->m_smoothedRtt = (tcbd->m_smoothedRtt * 7 + latestRtt) / 8;` (컴파일 확인 안 함). 두 파일을 함께 고쳐야 한다.
+
+## 5. 시간 기반 손실 판정 비율: `9 / 8`이 1.0
+
+```cpp
+// quic-socket-base.cc
+176      .AddAttribute ("kTimeReorderingFraction", "Maximum reordering in time space before time based loss detection considers a packet lost",
+177                     DoubleValue (9 / 8),
+...
+418      m_kReorderingThreshold (3),
+419      m_kTimeReorderingFraction (9 / 8),
+420      m_kUsingTimeLossDetection (
+421        false),
+```
+
+- `9 / 8`이 정수 나눗셈이라 1이고, 그 뒤에 double로 바뀌어 1.0이 된다.
+- 영향: 시간 기반 손실 판정(`kUsingTimeLossDetection`)이 꺼져 있어 지금은 쓰이지 않는다. 켜면 1.125 × SRTT가 아니라 1.0 × SRTT로 판정한다(4번 때문에 SRTT 자체도 맞지 않는다).
+- 수정안: `9.0 / 8`.
+
+## 6. TLP 횟수 증가 순서: 세 번째 타이머가 아무것도 하지 않음
+
+```cpp
+// quic-socket-base.cc  ReTxTimeout
+1533    else if (m_subflows[pathId]->m_tcb->m_alarmType == 2 && m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs)
+1534      {
+1535        // Tail Loss Probe. Send one new data packet, do not retransmit - IETF Draft QUIC Recovery, Sec. 4.3.2
+1536        SequenceNumber32 next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
+1537        NS_LOG_INFO ("TLP triggered");
+1538        uint32_t s = std::min (ConnectionWindow (pathId), GetSegSize ());
+1539        // cancel pacing to send packet immediately
+1540        m_pacingTimer.Cancel ();
+1541  
+1542        SendDataPacket (next, s, m_connected,pathId);
+1543        m_subflows[pathId]->m_tcb->m_tlpCount++;
+1544      }
+1545    else if (m_subflows[pathId]->m_tcb->m_alarmType == 3)
+```
+
+- `SendDataPacket`(1542)이 데이터 패킷을 보내며 `SetReTxTimeout`으로 타이머를 다시 건다(1385~1388). 그 시점에는 `m_tlpCount`가 아직 1이라 1439줄 조건이 참이고, **두 번째 TLP 뒤에도 TLP 타이머(alarmType 2)가 걸린다**. 그 뒤 1543줄에서 `m_tlpCount`가 2가 된다.
+- 이 타이머가 울리면 `m_tlpCount`(2) < `kMaxTLPs`(2)가 거짓이고 alarmType이 3도 아니다. 그래서 **아무것도 보내지 않고 타이머도 다시 걸지 않는다**.
+- 그 뒤 RTO 타이머가 걸리려면 그 경로로 다른 패킷이 나가거나 그 경로의 ACK가 와야 한다. 완전 단절에서는 cwnd가 차 있어 스케줄러가 그 경로에 데이터를 배정하지 않고, ACK도 오지 않는다. 결국 타이머가 영영 걸리지 않는다.
+- 실행 확인 (P1 급단절 3~8 s)
+
+| 시각(s) | 클라이언트 P1 상태 |
+|---|---|
+| 2.997 | P1 마지막 수신(서버 → 클라이언트) |
+| 3.007 | TLP 1 → P1으로 1502 B 송신, 사라짐 |
+| 3.029 | TLP 2 → P1으로 1502 B 송신, 사라짐. 다시 걸린 타이머는 alarmType 2 |
+| 3.050 | "ReTxTimeout Expired"만 찍히고 송신 없음. 이후 `tlpCount=2`, `rtoCount=0`, `alarmType=2`, **타이머 꺼짐**이 30 s까지 유지 |
+| 8.0 | 링크 복구. P1로 나가는 패킷이 없어 돌아오는 ACK도 없음 |
+
+  - P1 in-flight 5,885 B > cwnd 2,920 B라 가용창이 없어 스케줄러도 P1을 고르지 않았다.
+  - P1에 묶인 데이터는 끝내 재전송되지 않았다. 앱 수신은 3.059 s에 976,290 B에서 멈췄고 30 s까지 완료되지 않았다(같은 시드의 단절 없는 실행은 13.68 s에 완료).
+  - P0은 30 s까지 계속 데이터를 보냈지만(수신 2.47 MB), 수신 쪽은 P1 구간이 비어 앱에 넘기지 못했다(HoL).
+- 영향: 급단절 시나리오에서는 단절이 끝나도 경로가 살아나지 않고 전송이 끝나지 않는다. 이전에 관찰한 "끊긴 경로를 복구 뒤에도 다시 쓰지 않음, 2경로 중 하나가 끊기면 120초 안에 안 끝남"과 같은 현상이다. 3~4주차 급단절 실험의 직접적인 제약이다.
+- 수정안: `m_tlpCount++`를 `SendDataPacket` 앞으로 옮긴다. RTO 분기의 `m_rtoCount++`(1570)도 같은 이유로 앞으로 옮길지 함께 정한다. 이렇게 하면 1번의 실제 배수 순서도 바뀐다.
+
+## 7. 경로 번호 매핑: 활성 경로 목록의 순번을 경로 번호로 씀
+
+```cpp
+// mp-quic-scheduler.cc  GetNextPathIdToUse
+111  MpQuicScheduler::GetNextPathIdToUse()
+112  {
+113    m_subflows = m_socket->GetActiveSubflows();
+114    std::vector<double> tosend(m_subflows.size(), 0.0);
+```
+
+```cpp
+// quic-socket-base.cc
+3337  QuicSocketBase::GetActiveSubflows()
+...
+3341    for (uint16_t i = 0; i < m_subflows.size(); i++)
+3342    {
+3343      if (m_subflows[i]->m_subflowState == MpQuicSubFlow::Active){
+3344        sflows.insert(sflows.end(), m_subflows[i]);
+
+// quic-socket-base.cc  SendPendingData
+1044    std::vector<double> sendP = m_scheduler->GetNextPathIdToUse();
+1045  
+1046    for (uint8_t sendingPathId = 0; sendingPathId < sendP.size(); sendingPathId++)
+1047    {
+1048      uint32_t availableWindow = AvailableWindow (sendingPathId);
+```
+
+- 스케줄러는 Active 경로만 모은 목록의 순번으로 비율을 돌려준다. 소켓은 그 순번을 그대로 `m_subflows[i]`의 경로 번호로 쓴다.
+- Active 경로가 앞 번호부터 빈틈없이 이어질 때만 둘이 일치한다. 지금 코드에서는 경로를 빼는 기능이 없어 항상 일치한다.
+- 영향: ho_mbb처럼 실행 중 P0을 Active에서 빼면 순번이 밀린다. 스케줄러가 "순번 0(실제 P1)"에 준 비율이 소켓에서는 P0에 적용된다.
+- 수정안: 스케줄러가 순번 대신 `m_flowId`(경로 번호)로 결과를 돌려주거나, 소켓이 순번을 `GetActiveSubflows()[i]->m_flowId`로 바꿔 쓴다.
+
+## 8. ACK 전용 패킷 판별: MP_ACK만 담은 패킷에도 ACK를 보냄
+
+### 규약
+
+RFC 9000 §13.2.1: ACK 프레임만 담은 패킷은 non-ack-eliciting이다. non-ack-eliciting 패킷에 대한 응답으로 non-ack-eliciting 패킷을 보내면 안 된다(MUST NOT). ACK에 ACK를 하면 끝없이 주고받게 되기 때문이다. 그런 패킷의 번호를 나중에 다른 ACK에 함께 실어 확인하는 것은 허용된다. Multipath QUIC의 경로별 ACK 프레임(MP_ACK)도 마찬가지다.
+
+### 코드
+
+원래 ns-3 QUIC 모듈은 아래 검사로 이 규칙을 지킨다.
+
+```cpp
+// quic-l5-protocol.cc  DispatchRecv
+252    bool onlyAckFrames = true;
+...
+258        // check if this is an ack frame
+259        if (!sub.IsAck ())
+260          {
+261            onlyAckFrames = false;
+262          }
+...
+301    // trigger ACK TX if the received packet was not ACK-only
+302    return !onlyAckFrames;
+```
+
+```cpp
+// quic-subheader.cc
+1425  QuicSubheader::IsAck () const
+1426  {
+1427    return m_frameType == ACK;
+1428  }
+```
+
+```cpp
+// quic-socket-base.cc  ReceivedData
+2827      m_subflows[pathId]->m_receivedPacketNumbers.push_back (quicHeader.GetPacketNumber ());
+2828      onlyAckFrames = m_quicl5->DispatchRecv (p, address);
+...
+2843    if (onlyAckFrames == 1 && !unsupportedVersion)
+2844      {
+2845        m_lastReceived = Simulator::Now ();
+2846        NS_LOG_DEBUG ("Call MaybeQueueAck");
+2847        MaybeQueueAck (pathId);
+2848      }
+```
+
+- 멀티패스를 넣으면서 ACK는 모두 `CreateMpAck`(MP_ACK, 0x1A)로 만들게 바뀌었다(`OnSendingAckFrame` 2234). 그런데 259줄 검사는 그대로이고, `IsAck()`는 일반 ACK(0x0D)만 참으로 본다. MP_ACK 판별 함수 `IsMpAck()`(1653)는 정의만 있고 쓰는 곳이 없다.
+- 그래서 MP_ACK만 담은 패킷도 "ACK가 아닌 내용이 있음"으로 판정되고 2847줄 `MaybeQueueAck`가 불린다. 마지막 ACK 뒤로 3번째 패킷이면 즉시(`> 2`, 1196), 아니면 25 ms 뒤(`kDelayedAckTimeout`, 1210~1212) `SendAck`가 ACK 전용 패킷을 보낸다.
+
+### 덧붙일 사항
+
+- **MAX_DATA**: ACK 패킷 11개 중 1개에는 MAX_DATA 프레임이 함께 실린다(`OnSendingAckFrame` 2242~2251, `m_maxDataInterval` 10). MAX_DATA는 원래 ACK를 받아야 하는 프레임이므로 그 패킷에 ACK하는 것은 정상이다. 259줄을 고쳐도 이 경우는 ACK가 나간다.
+- **얹어 보낸 ACK는 카운터를 초기화하지 않음**: 데이터 패킷에 ACK를 얹어도(`SendDataPacket` 1324~1328) 지연 ACK 카운터와 타이머는 그대로다(초기화는 `SendAck` 1233~1237에서만 함). 그래서 데이터를 보내는 쪽도 ACK 전용 패킷을 따로 보낸다.
+
+### 영향
+
+1. **데이터를 보내는 클라이언트가 ACK 전용 패킷을 보낸다** (코드, 실행). 서버는 데이터를 보내지 않으므로 서버가 보내는 ACK 패킷은 MP_ACK만 담고 있다. 규약대로라면 클라이언트는 MAX_DATA가 실린 서버 ACK에만 반응해야 한다.
+2. **ACK에 대한 ACK 자체는 RTT·cwnd를 갱신하지 않는다** (코드). ACK 전용 패킷은 sent list에 들어가지 않는다(`UpdateAckSent`, `quic-socket-tx-buffer.cc` 762~771은 바이트 수만 더함). 그래서 이를 확인하는 ACK는 새로 확인된 데이터가 0이고, `"Received an ACK to ack an ACK"`(2445) 로그만 남긴다.
+3. **그 ACK 한 번에서는 RTT 측정과 손실 판정이 미뤄진다** (코드). ACK 전용 패킷도 데이터와 같은 경로 패킷 번호를 쓴다(`SendAck` 1244 `++m_nextTxSequence`). 서버 MP_ACK의 가장 큰 확인 번호가 이 ACK 전용 번호이면 다음과 같이 된다.
+   - RTT: 가장 큰 확인 번호와 새로 확인된 가장 큰 데이터 패킷 번호가 달라 측정을 건너뛴다(`mp-quic-congestion-ops.cc` 110~121).
+   - 손실 판정: 손실 표시는 `OnAckUpdate`에서만 한다. 이 함수는 sent list에서 가장 큰 확인 번호를 찾아야 판정을 시작하는데(tx-buffer 480~485), 없으니 아무것도 표시하지 않는다. `DetectLostPackets`(tx-buffer 615)는 이미 표시된 것을 모으기만 한다.
+   - cwnd·in-flight: 확인된 데이터 패킷은 정상 처리되므로 영향이 없다.
+   - 다음 ACK의 가장 큰 번호가 데이터 패킷이면 정상으로 돌아온다. 영구히 빠지는 것이 아니라 그 ACK 한 번에서 RTT 표본이 하나 줄고 손실 판정이 늦어진다.
+   - 클라이언트의 ACK 전용 패킷도 서버의 "3개째 즉시 ACK" 카운트에 들어간다. 그 패킷이 3번째가 되면 서버가 곧바로 ACK를 보내고, 그 ACK의 가장 큰 번호가 바로 그 ACK 전용 패킷이 된다. 그래서 드문 일이 아니다. 정확한 빈도는 측정하지 않았다.
+4. **전송이 끝난 뒤의 ACK 핑퐁은 정상 완료 시 사실상 없다** (코드).
+   - 정상 완료 때 클라이언트는 마지막 데이터 ACK를 받는 시점에 닫힌다. 모든 sent list가 비고 앱 데이터가 0이면 `Close()`(2337~2342) → CLOSING(`FlushOnClose` 기본 true, 1698~1701) → CONNECTION_CLOSE 송신(986~989)이다. 이후 받는 패킷에는 ACK하지 않는다.
+   - 유휴 타이머 재시작도 영향이 없다. `IdleTimeout` 기본값이 300 s(104~107)이고 시뮬레이션은 30 s에 끝난다.
+   - 그래서 이 버그는 주로 **전송 중** ACK 전용 패킷이 추가로 오가는 형태로 나타난다. 연결이 닫히지 않는 경우(예: 6번처럼 한 경로가 영구히 막힌 경우)에만 데이터가 끝난 뒤에도 이어질 수 있다(추정). 이때 한 방향 간격은 정확히 25 ms가 아니라 약 2 × (25 ms + 편도 지연)이다.
+
+### 실행 확인 (로그 집계)
+
+급단절 실행 로그 중 단절 전 정상 구간(1~3 s)만 집계했다.
+
+| 노드 | ACK 전용 패킷 송신 (`Send ACK packet`) | 새 데이터 0인 ACK 수신 (`ACK to ack an ACK`) | ACK 프레임 처리 (`Process ACK`) |
+|---|---|---|---|
+| 클라이언트(4) | **131** | 61 | 313 |
+| 서버(5) | 276 | 807 | 807 |
+
+- 클라이언트가 데이터를 보내면서도 ACK 전용 패킷을 131개 보냈다. 규약대로라면 MAX_DATA가 실린 서버 ACK(276 ÷ 11 ≈ 25개)에 대해서만 보내야 한다.
+- 클라이언트가 받은 ACK 중 61개는 새로 확인된 데이터가 없었다. 서버 ACK가 클라이언트의 ACK 전용 패킷만 확인한 경우로, 영향 3번 상황이 실제로 생긴다. RTT를 건너뛴 횟수는 해당 로그(혼잡 제어 컴포넌트)를 켜지 않아 세지 않았다.
+- 서버 쪽 807/807은 정상이다. 서버는 데이터를 보내지 않으므로 받는 ACK에 새로 확인될 데이터가 없다.
+
+### 수정안 (세미나 안건)
+
+```cpp
+// quic-l5-protocol.cc 259
+// before
+      if (!sub.IsAck ())
+// after
+      if (!sub.IsAck () && !sub.IsMpAck ())
+```
+
+- 요인 분석에서 수정 전·후를 비교한다. 비교 지표는 처리량보다 ACK 전용 패킷 수, RTT 표본 수, 손실 판정 횟수가 직접적이다.
+
+## 9. 소켓 Trace 연결: 경로 0 외 모든 경로가 같은 Trace
+
+```cpp
+// mp-quic-path-manager.cc  InitialSubflow0 (경로 0)
+89    ok = sFlow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd, m_socket));
+...
+91    ok = sFlow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh, m_socket));
+...
+93    ok = sFlow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT0, m_socket));
+```
+
+```cpp
+// mp-quic-path-manager.cc  AddSubflowWithPeerAddress (클라이언트 쪽 추가 경로)
+139    ok = sFlow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd1, m_socket));
+...
+141    ok = sFlow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh1, m_socket));
+...
+143    ok = sFlow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT1, m_socket));
+```
+
+```cpp
+// mp-quic-path-manager.cc  AddSubflow (서버 쪽 추가 경로) — Trace 연결 없음
+100  MpQuicPathManager::AddSubflow(Address localAddress, Address peerAddress, uint8_t pathId)
+...
+114    m_socket->SubflowInsert(sFlow);
+115    m_socket->AddPath(localAddress, peerAddress, pathId);
+116    m_socket->SendAddAddress(localAddress, pathId);
+117    
+118    return sFlow;
+```
+
+- 경로 0은 소켓의 `CongestionWindow`·`SlowStartThreshold`·`RTT0`, 그 밖의 경로는 **모두** `CongestionWindow1`·`SlowStartThreshold1`·`RTT1`에 연결된다.
+- 서버 쪽에서 만드는 경로(`AddSubflow`)는 Trace를 연결하지 않는다.
+- 영향
+  - 경로가 3개 이상이면(four-path) `CongestionWindow1`에 여러 경로 값이 섞인다. 지금 2경로 실험은 문제없다.
+  - 서버 쪽 소켓의 `CongestionWindow1`에는 아무것도 오지 않는다.
+  - 경로별 시계열이 필요하면 서브플로우 객체의 `CWindow` Trace(생성자 `mp-quic-subflow.cc` 83~84에서 모든 경로에 연결됨)나 각 경로 `m_tcb`의 Trace에 직접 연결하면 된다(④ 문서 참고). 이 방법은 `src/quic` 수정 없이 실험 프로그램에서 할 수 있다.
+- 수정안: 경로 번호별로 Trace를 따로 두거나, 경로 번호를 함께 넘기는 Trace로 바꾼다. 실험 프로그램 쪽 우회가 가능하므로 우선순위는 낮다.
+
+---
+
+## 세미나 안건
+
+1. 6번(TLP 횟수 순서)은 급단절 실험을 막는 문제다. 시뮬레이터를 고칠지(`m_tlpCount++` 위치 이동), 시나리오 범위를 조정할지 정한다. 고친다면 1번(XOR)과 함께 고칠지도 정한다.
+2. 4번(SRTT)과 3번(TLP 1.5배)은 타이머와 MinRTT 계열 스케줄러 판단에 모두 영향을 준다. 고치면 1~2주차 기준선을 다시 만들어야 한다.
+3. 8번(ACK 판별)은 한 줄 수정이다. 수정 전·후 비교를 요인 분석 항목에 넣을지 정한다.
+4. 7번(경로 번호)은 ho_mbb에서 경로를 빼는 기능을 넣을 때 함께 고쳐야 한다.
+5. 2·5·9번은 지금 실험에 영향이 없거나 실험 프로그램 쪽에서 우회할 수 있다. 기록만 유지한다.
