@@ -96,7 +96,7 @@ QUIC 설정(`Config::SetDefault` 버퍼 4개 40,000,000, `EnableMultipath`, `CcT
 |---|---|
 | `ho_fade` | `hoStart + i·hoDur/4` P0 `fade_stage<i>` (i = 0..3) → `hoStart + hoDur + 3` P0 정상값 `fade_recover` |
 | `ho_blackout` | `hoStart` P0 정상값 + cut `blackout_cut` → `hoStart + hoDur` P0 정상값 `blackout_recover` |
-| `ho_mbb_emul` | 0 P1 {1 Mbps, 100 ms, 프로파일 P1 손실} `mbb_p1_weak` → `hoStart` P1 정상값 `mbb_p1_up` → `hoStart + hoDur` P0 단계 3 `mbb_p0_degrade` → `hoStart + hoDur + 1` P0 단계 3 + cut `mbb_p0_cut` (복구 없음) |
+| `ho_mbb_emul` | 0 P1 {1 Mbps, 100 ms, 프로파일 P1 손실} `mbb_p1_weak` (Task 4 C3 이후 init 행으로 대체) → `hoStart` P1 정상값 `mbb_p1_up` → `hoStart + hoDur` P0 단계 3 `mbb_p0_degrade` → `hoStart + hoDur + 1` P0 단계 3 + cut `mbb_p0_cut` (복구 없음) |
 | `ho_long` | `hoStart` P0 단계 2 `long_p0_degrade` → `hoStart + 10` P0 단계 2 + cut `long_p0_cut` → `hoStart + 10 + hoDur` P0 단계 2 `long_p0_recover` → `hoStart + 20` P1 차폐(wifi5g 2.5/72/0.06, drone 2/90/0.06) `long_p1_shield` + P0 정상값 `long_p0_return` |
 
 - 단절 이벤트의 대역폭·지연은 그 시점 값을 그대로 두고 `cut=1`만 켠다(`events.csv`에 그 값으로 남음).
@@ -230,3 +230,71 @@ wifi5g, `--SchedulerType=1 --Seed=1`. 한 번씩만 돌린 값이라 기준선�
   - 문서 표에 `docs/handover-code-check-bug.md`, `plan/handover-scenario-design.md`, `plan/handover-scenario-tasks.md`, `../scratch/mpquic-sched-lab.cc`, `run_sweep.py`·`scenarios.json`, `CHANGES.md` 행 추가.
   - 새 절 "핸드오버 시나리오 실행 (3주차)": 빌드, 1회 실행 예, tmux 5-seed 명령(세션 `w3check`), 결과 폴더(`3w-4w/results/<YYYYMMDD>_<tag>/`), 알려진 제약(단절 시나리오 `completed=0`, bug 6번), 미정 사항(seed `SetSeed` 유지 / `RngRun` 방식은 4주차 30-seed 전에 결정), 측정표, `w3-check`·`w3-sens`·`w4-main`·`w4-long` 예상 소요 시간과 가정.
 - 예상(16개 병렬, 이상적 / 물리 8코어 기준 ×2): `w3-check` 19 / 38 분, `w3-sens` 8 / 17 분, `w4-main` 2.2 / 4.3 h, `w4-long` 1.5 / 3.1 h(`ho_fade` × 3 추정).
+
+## 최종 검토 반영 (브랜치 전체 검토)
+
+### 코드
+
+1. `run_sweep.py` `row_status`: `dataSize=0`(끝없이 보내기, 완료 판정 없음)인 실행은 프로그램이 `completed=1`을 쓰지 않는다. 정상 종료(종료 코드 0, timeout 아님)면 `incomplete`가 아니라 `ok`로 적는다. 테스트 `test_continuous_mode_is_ok`.
+
+```diff
+     c = str(summary.get("completed", "")).strip()
+     if c == "0":
+-        return "incomplete"
++        return "ok" if str(summary.get("data_size", "")).strip() == "0" else "incomplete"
+```
+
+2. `run_sweep.py` `--set profile=...`/`--set scenario=...`: 그 키를 scenarios.json 항목(자기 `params`나 `base` 사슬, `defaults` 제외)이 이미 정했으면 오류로 멈춘다. 예: `--group w3-check --set profile=drone`은 drone 조건을 `wifi5g_ho_fade` 이름 행으로 적게 된다. `ho_fade`처럼 `profile`을 `defaults`에서 받는 항목에는 그대로 쓸 수 있다. 테스트 `test_set_label_override_rejected`.
+
+```diff
++LABEL_ARGS = ("profile", "scenario")
++
++def entry_keys(raw, name):
++    """Program args an entry sets itself or through its "base" chain (not from "defaults")."""
++    keys = set()
++    while name in raw:
++        s = raw[name]
++        keys |= set(s.get("params", {})) | (set(s) & set(PROGRAM_ARGS))
++        name = s.get("base")
++    return keys
++
++def check_label_overrides(names, overrides, path=None):
++    raw = json.loads(Path(path or SCENARIO_FILE).read_text(encoding="utf-8"))["scenarios"]
++    for k in LABEL_ARGS:
++        if k not in overrides:
++            continue
++        bad = [n for n in names if k in entry_keys(raw, n)]
++        if bad:
++            raise SystemExit(f"--set {k}={overrides[k]}: scenario entries {bad} already set {k} ...")
+ ...
+         overrides[k] = parse_value(v)
++    check_label_overrides(names, overrides)
+```
+
+3. `scratch/mpquic-sched-lab.cc` NetAnim: 라우터 노드를 노드 번호(`NodeList` 2+2k, 3+2k) 대신 경로 k의 병목 장치에서 얻는다. `SetMaxPktsPerTraceFile (10000000)`: 기본값 100,000개를 넘으면 `anim.xml`이 다른 파일로 넘어가는데 알리지 않으므로 크게 잡았다.
+
+```diff
+-          AnimationInterface::SetConstantPosition (NodeList::GetNode (2 + 2 * k), 30, 20 + 30 * k);
+-          AnimationInterface::SetConstantPosition (NodeList::GetNode (3 + 2 * k), 70, 20 + 30 * k);
++          AnimationInterface::SetConstantPosition (paths[k].neck.Get (0)->GetNode (), 30, 20 + 30 * k);
++          AnimationInterface::SetConstantPosition (paths[k].neck.Get (1)->GetNode (), 70, 20 + 30 * k);
+         }
+       anim = new AnimationInterface (animFile);
++      anim->SetMaxPktsPerTraceFile (10000000);   // default 100,000 would roll over to a new file silently
+ ...
+-          anim->UpdateNodeDescription (2 + 2 * k, a.str ());
+-          anim->UpdateNodeDescription (3 + 2 * k, b.str ());
++          anim->UpdateNodeDescription (paths[k].neck.Get (0)->GetNode (), a.str ());
++          anim->UpdateNodeDescription (paths[k].neck.Get (1)->GetNode (), b.str ());
+```
+
+- 확인(wifi5g `ho_blackout`, MinRTT, seed 1, `--dataSize=5000000 --maxSimTime=10 --anim=anim.xml --animStart=1.5 --animStop=4.5`): `anim.xml` 923,827 B(Task 4와 같음), 노드 설명 `Client`/`Server`/`P0-A`/`P0-B`/`P1-A`/`P1-B`가 id 0~5에 붙음. `--anim` 없이 돌린 결과와 `summary.csv`(`sim_wall_s` 제외)·`events.csv`·`scheduler1-rx.txt`가 같았다.
+
+### 문서·설정
+
+- `3w-4w/.gitignore` 추가(`results/`, `__pycache__/`, `*.pyc`, `1w-2w/.gitignore`와 같음).
+- `README.md` 알려진 제약: `none` 기준선이 P0를 다 쓰지 못함(MinRTT seed 1에서 wifi5g P0 25 Mbps 중 약 10, drone 20 중 약 11). 그래서 `none`(20.6 s)이 `ho_fade`(13.6 s)보다 늦게 끝남. 프로그램 버그가 아니고 QUIC 스택 쪽(OLIA 결합, bug 4번 SRTT)으로 보임. `w3-check`를 `none`과 비교하기 전에 모든 스케줄러의 경로별 처리량을 확인.
+- `README.md` 새 절 "출력 파일 읽는 법"과 프로그램 머리 주석: `scheduler<N>-rx.txt` 시각은 시뮬레이션 시각(앱 시각 + `commStart`), `summary.csv`·`events.csv`는 앱 시각. rx.txt 6열 처리량은 `wns3-mpquic-two-path.cc`와 같은 정수 나눗셈이라 버림 값이므로 3열(바이트)을 쓴다. `p<k>_rx_bytes`는 FlowMonitor IP 수준 바이트(헤더·재전송 포함)라 경로 비율은 `pK / (pK 합)`. 출력 형식은 바꾸지 않았다.
+- `README.md` 미정 사항: seed 방식(`SetSeed` 유지 / `SetRun`)은 4주차가 아니라 `w3-check` 5-seed 실행 전에 정해야 한다고 고쳤다. `SetSeed`는 그대로다.
+- `scenarios.json` `ho_long` 설명: "P1 blocked" → P1 차폐(wifi5g 2.5 Mbps/72 ms/6%, drone 2 Mbps/90 ms/6%, 단절 아님).
+- 위 Task 3 표 `mbb_p1_weak` 행에 "Task 4 C3 이후 init 행으로 대체"를 덧붙였다.

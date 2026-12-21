@@ -17,6 +17,13 @@
  *
  * Time base: server app starts at simulation 0 s, client app at --commStart
  * (= app time 0 s). maxSimTime, fct_s, last_rx_s, events.csv times are app times.
+ * Exception: column 2 of scheduler<N>-rx.txt is simulation time (= app time + commStart).
+ *
+ * scheduler<N>-rx.txt column 6 (throughput) uses the same integer division as
+ * wns3-mpquic-two-path.cc (rxBytes * 8 / 1024 / 1024 in integers, so truncated);
+ * use the rxBytes column (3) for exact values. Format kept as week 1-2.
+ * summary.csv p<k>_rx_bytes are FlowMonitor IP-level bytes (headers and
+ * retransmissions included); path share = pK / sum of pK, not pK / rx_bytes.
  *
  * Link state (ApplyLinkState): rate on the router A side device only (data
  * direction), channel Delay (both directions), random loss on the router B side
@@ -645,10 +652,11 @@ main (int argc, char *argv[])
       AnimationInterface::SetConstantPosition (srv, 100, 50);
       for (uint32_t k = 0; k < paths.size (); ++k)
         {
-          AnimationInterface::SetConstantPosition (NodeList::GetNode (2 + 2 * k), 30, 20 + 30 * k);
-          AnimationInterface::SetConstantPosition (NodeList::GetNode (3 + 2 * k), 70, 20 + 30 * k);
+          AnimationInterface::SetConstantPosition (paths[k].neck.Get (0)->GetNode (), 30, 20 + 30 * k);
+          AnimationInterface::SetConstantPosition (paths[k].neck.Get (1)->GetNode (), 70, 20 + 30 * k);
         }
       anim = new AnimationInterface (animFile);
+      anim->SetMaxPktsPerTraceFile (10000000);   // default 100,000 would roll over to a new file silently
       anim->EnablePacketMetadata (false);
       anim->SetStartTime (Seconds (commStart + animStart));
       anim->SetStopTime (Seconds (commStart + animStop));
@@ -659,8 +667,8 @@ main (int argc, char *argv[])
           std::ostringstream a, b;
           a << "P" << k << "-A";
           b << "P" << k << "-B";
-          anim->UpdateNodeDescription (2 + 2 * k, a.str ());
-          anim->UpdateNodeDescription (3 + 2 * k, b.str ());
+          anim->UpdateNodeDescription (paths[k].neck.Get (0)->GetNode (), a.str ());
+          anim->UpdateNodeDescription (paths[k].neck.Get (1)->GetNode (), b.str ());
         }
     }
 

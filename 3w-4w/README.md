@@ -67,15 +67,24 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
   - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지).
 - 진행 확인: `wc -l results/<YYYYMMDD>_w3-check/runs.csv`(헤더 포함 281줄이면 끝), `tail -3 results/<YYYYMMDD>_w3-check/runs.csv`.
 - 중간에 끊겨도 같은 명령을 같은 날 다시 실행하면(또는 `--out`으로 같은 폴더를 주면) 이미 ok·incomplete인 실행은 건너뛴다.
-- `3w-4w/results/`는 아직 `.gitignore`에 없다. 결과는 `git add`하지 않는다.
+- `3w-4w/results/`는 `3w-4w/.gitignore`로 git에서 빠진다. 결과는 `git add`하지 않는다.
+- `--dataSize=0`(끝없이 보내기, 완료 판정 없음)으로 정상 종료한 실행은 `completed=0`이어도 `status=ok`다.
+- `--set profile=...`/`--set scenario=...`는 그 값을 이미 정한 항목(예: `wifi5g_ho_fade`)에 주면 오류로 멈춘다. 행 이름과 실제 조건이 달라지기 때문이다. 프로파일을 바꿔 돌릴 때는 `ho_fade`처럼 프로파일을 정하지 않은 항목을 쓴다.
+
+### 출력 파일 읽는 법
+
+- 시각: `summary.csv`(`fct_s`, `last_rx_s`)와 `events.csv`(`t_app_s`)는 앱 시각이다. `scheduler<N>-rx.txt` 2열은 시뮬레이션 시각(= 앱 시각 + `commStart`, 기본 +1.0 s)이다. 두 파일을 같은 축에 그릴 때는 rx.txt 시각에서 `commStart`를 뺀다.
+- `scheduler<N>-rx.txt` 6열(처리량)은 1~2주차 `wns3-mpquic-two-path.cc`와 같은 정수 나눗셈(`rxBytes * 8 / 1024 / 1024`)이라 소수점이 버려진다. 형식은 1~2주차와 맞추려고 그대로 두었다. 처리량은 3열(누적 바이트)로 계산한다.
+- `summary.csv`의 `p<k>_rx_bytes`는 FlowMonitor가 센 IP 수준 바이트다(헤더와 재전송 포함). 그래서 `rx_bytes`(앱이 받은 바이트)보다 크고, 경로 비율을 `pK / rx_bytes`로 계산하면 안 된다. `pK / (p0 + p1 + …)`로 계산한다.
 
 ### 알려진 제약
 
 - `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
+- `none` 기준선이 P0를 다 쓰지 못한다. MinRTT seed 1에서 wifi5g `none`은 P0 25 Mbps 중 약 10 Mbps만 썼고(drone은 20 Mbps 중 약 11 Mbps), 그래서 `none`(fct 20.6 s)이 `ho_fade`(13.6 s)보다 늦게 끝났다. 프로그램 버그는 아니다. `none`에는 이벤트가 없고, `ho_fade`의 `fade_recover`는 처음과 같은 값으로 되돌린다. QUIC 스택 쪽 원인으로 보인다(OLIA 결합, 이미 알려진 SRTT 문제 `docs/handover-code-check-bug.md` 4번). 원인은 아직 확인하지 않았다. `w3-check` 결과를 `none`과 비교해 해석하기 전에 모든 스케줄러의 경로별 처리량(`p<k>_rx_bytes`, `scheduler<N>-rx.txt`)을 먼저 확인한다.
 
 ### 미정 사항
 
-- seed: 1~2주차와 같이 `RngSeedManager::SetSeed (seed)`로 seed를 바꾼다(`RngRun`은 1 고정). ns-3 권장 방식인 `SetRun`(seed 고정, run 번호만 바꿈)으로 바꿀지는 4주차 30-seed 실행 전에 정한다.
+- seed: 1~2주차와 같이 `RngSeedManager::SetSeed (seed)`로 seed를 바꾼다(`RngRun`은 1 고정). ns-3 권장 방식인 `SetRun`(seed 고정, run 번호만 바꿈)으로 바꿀지는 3주차 `w3-check` 5-seed 실행 전에 정해야 한다(4주차 30-seed도 같은 방식을 쓴다). 실행 뒤에 바꾸면 `w3-check` 결과를 다시 돌려야 한다.
 
 ### 실행 시간 측정 (Task 6, MinRTT seed 1)
 

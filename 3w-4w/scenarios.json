@@ -74,7 +74,7 @@
       }
     },
     "ho_long": {
-      "desc": "H4 long transfer: P0 ho_fade step 2 at hoStart, cut at hoStart+10, step 2 again at hoStart+10+hoDur, P1 blocked + P0 normal at hoStart+20 (week 4) (profile from defaults or --set profile=...)",
+      "desc": "H4 long transfer: P0 ho_fade step 2 at hoStart, cut at hoStart+10, step 2 again at hoStart+10+hoDur, P1 shield (wifi5g 2.5 Mbps/72 ms/6% loss, drone 2 Mbps/90 ms/6%; degraded, not a cut) + P0 normal at hoStart+20 (week 4) (profile from defaults or --set profile=...)",
       "params": {
         "scenario": "ho_long",
         "hoStart": 5.0

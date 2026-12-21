@@ -57,6 +57,15 @@ class ParseSummaryTest(unittest.TestCase):
         self.assertEqual(e["note"], "no summary.csv")
         self.assertEqual(run_sweep.row_status(1, False, s), "failed")
 
+    def test_continuous_mode_is_ok(self):
+        # dataSize=0: the program never sets completed=1; a normal end is ok, not incomplete
+        with tempfile.TemporaryDirectory() as tmp:
+            p = write_summary(tmp, "wifi5g,ho_fade,1,3,2,2,0,10,1,0,,9000000,9.99,7.2,5000000,4000000,3.1")
+            s = run_sweep.parse_summary(p)
+        self.assertEqual(run_sweep.row_status(0, False, s), "ok")
+        self.assertEqual(run_sweep.row_status(1, False, s), "failed")
+        self.assertEqual(run_sweep.row_status(None, True, s), "timeout")
+
 
 class ArgsAndGroupsTest(unittest.TestCase):
     def setUp(self):
@@ -103,6 +112,19 @@ class ArgsAndGroupsTest(unittest.TestCase):
         jobs, _ = run_sweep.make_jobs(["ho_fade"], self.scen, ["MinRTT"], [1], overrides={"profile": "drone"},
                                       supported={1})
         self.assertIn("--profile=drone", run_sweep.build_args(jobs[0]["scen"], 1, 1))
+
+    def test_set_label_override_rejected(self):
+        # wifi5g_ho_fade sets profile (own params) and scenario (via base ho_fade): --set would mislabel rows
+        with self.assertRaises(SystemExit) as cm:
+            run_sweep.check_label_overrides(["ho_fade", "wifi5g_ho_fade"], {"profile": "drone"})
+        self.assertIn("wifi5g_ho_fade", str(cm.exception))
+        self.assertNotIn("'ho_fade'", str(cm.exception))
+        with self.assertRaises(SystemExit):
+            run_sweep.check_label_overrides(["ho_fade"], {"scenario": "ho_long"})
+        # profile only comes from defaults on the base entries: allowed; other keys never checked
+        run_sweep.check_label_overrides(["ho_fade", "none"], {"profile": "drone"})
+        run_sweep.check_label_overrides(self.groups["w3-check"], {"hoDur": 0.5, "dataSize": 0})
+        run_sweep.check_label_overrides(self.groups["w3-check"], {})
 
     def test_default_tag(self):
         self.assertEqual(run_sweep.default_tag(["w3-check"], [], {}), "w3-check")

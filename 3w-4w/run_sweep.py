@@ -15,7 +15,8 @@ Examples
 
 Metrics come from the summary.csv the program writes (design doc 6.2): completed, fct_s (app time),
 rx_bytes, last_rx_s, avg_thr_mbps, p<k>_rx_bytes, sim_wall_s, plus the run conditions. Row status:
-exit code != 0 -> failed, timeout -> timeout, completed=0 -> incomplete, otherwise ok. Every run leaves a row.
+exit code != 0 -> failed, timeout -> timeout, completed=0 -> incomplete (ok when data_size=0, continuous mode),
+otherwise ok. Every run leaves a row.
 """
 import argparse
 import concurrent.futures as cf
@@ -220,6 +221,7 @@ def parse_summary(path):
 
 def row_status(returncode, timed_out, summary):
     """timeout -> timeout, exit code != 0 -> failed, completed=0 -> incomplete, completed=1 -> ok.
+    data_size=0 (continuous mode, no completion check) with a normal end is ok.
     Exit code 0 without a summary.csv (completed "") is a failed run, not ok."""
     if timed_out:
         return "timeout"
@@ -227,7 +229,7 @@ def row_status(returncode, timed_out, summary):
         return "failed"
     c = str(summary.get("completed", "")).strip()
     if c == "0":
-        return "incomplete"
+        return "ok" if str(summary.get("data_size", "")).strip() == "0" else "incomplete"
     if c == "1":
         return "ok"
     return "failed"
@@ -312,6 +314,34 @@ def check_resume_overrides(meta, overrides):
                              f"now {want or '(none)'}; use another --tag/--out")
 
 
+# --set on these keys changes what a row is labeled by (scenario entry name, e.g. wifi5g_ho_fade)
+LABEL_ARGS = ("profile", "scenario")
+
+
+def entry_keys(raw, name):
+    """Program args an entry sets itself or through its "base" chain (not from "defaults")."""
+    keys = set()
+    while name in raw:
+        s = raw[name]
+        keys |= set(s.get("params", {})) | (set(s) & set(PROGRAM_ARGS))
+        name = s.get("base")
+    return keys
+
+
+def check_label_overrides(names, overrides, path=None):
+    """--set profile=... / scenario=... on an entry that already sets that key would run e.g. drone under
+    the row name wifi5g_ho_fade: stop instead."""
+    raw = json.loads(Path(path or SCENARIO_FILE).read_text(encoding="utf-8"))["scenarios"]
+    for k in LABEL_ARGS:
+        if k not in overrides:
+            continue
+        bad = [n for n in names if k in entry_keys(raw, n)]
+        if bad:
+            raise SystemExit(f"--set {k}={overrides[k]}: scenario entries {bad} already set {k} in scenarios.json, "
+                             f"so their rows would be mislabeled; --set {k} only works on entries that take {k} "
+                             f"from \"defaults\" (e.g. ho_fade for profile), or pick the matching entries instead")
+
+
 def failed_row(job, exc):
     """Row for a run whose worker raised (the run is not lost from runs.csv)."""
     return {"scenario": job["scenario"], "scheduler": job["scheduler"], "scheduler_id": job["sid"],
@@ -343,7 +373,8 @@ def main():
                     help="keep every file of every run (summary.csv, events.csv, scheduler*-rx.txt, "
                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                    help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone")
+                    help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone "
+                         f"(profile/scenario only on entries that do not set them, e.g. ho_fade)")
     ap.add_argument("--dry-run", action="store_true", help="print every command, run nothing")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
@@ -383,6 +414,7 @@ def main():
         if k not in PROGRAM_ARGS:
             raise SystemExit(f"--set {k}: not one of {PROGRAM_ARGS}")
         overrides[k] = parse_value(v)
+    check_label_overrides(names, overrides)
     scheds = SCHED_ORDER if a.schedulers == ["all"] else a.schedulers
     for s in scheds:
         if s not in SCHEDULERS:
