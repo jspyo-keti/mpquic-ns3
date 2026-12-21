@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Scenario presets for 3w-4w/run_sweep.py (program build/scratch/mpquic-sched-lab, plan/handover-scenario-design.md 6.1-6.3).",
+    "Scenario presets for 3w-4w/run_sweep.py (program build/scratch/mpquic-sched-lab/mpquic-sched-lab, plan/handover-scenario-design.md 6.1-6.3).",
     "A scenario entry is a set of program arguments: profile, scenario, hoStart, hoDur, dataSize, maxSimTime, commStart, CcType, BLambda, BVar",
     "(PROGRAM_ARGS in run_sweep.py). Keys in \"defaults\" that are program arguments apply to every entry; \"params\" override them;",
     "\"base\" inherits another entry. --set KEY=VALUE overrides a program argument for all entries (e.g. --set profile=drone).",
