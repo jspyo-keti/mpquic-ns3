@@ -37,6 +37,7 @@ VARS = [
     ("srtt_compare", ["srtt_code_ms", "srtt_ewma_ms"], 1, "ms", "SRTT: code value (thin) vs EWMA (thick)", False),
     ("retx_bytes", "retx_bytes", 1e-3, "KB", "Retransmitted STREAM bytes (cumulative)", True),
     ("retx_frames", "retx_frames", 1, "frames", "Retransmitted STREAM frames (cumulative)", True),
+    ("retx_pkts", "retx_pkts", 1, "packets", "Retransmitted QUIC packets (cumulative; compare with drops)", True),
     ("drops_data", "drop_data_pkts", 1, "packets", "Link loss/cut drops, data direction (cumulative)", True),
     ("drops_ack", "drop_ack_pkts", 1, "packets", "Link loss/cut drops, ACK direction (cumulative)", True),
     ("qdrops_data", "qdrop_data_pkts", 1, "packets", "Queue drops at router A, data direction (cumulative)", True),
