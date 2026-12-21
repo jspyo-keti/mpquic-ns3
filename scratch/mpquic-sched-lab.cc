@@ -115,7 +115,7 @@ BuildTopology (Ptr<Node> cli, Ptr<Node> srv, const std::vector<PathSpec> &spec)
       p.acc0 = access.Install (cli, p.ra);
       PointToPointHelper neck;
       neck.SetDeviceAttribute ("DataRate", DataRateValue (DataRate (static_cast<uint64_t> (spec[k].rateA * 1e6))));
-      neck.SetChannelAttribute ("Delay", TimeValue (MilliSeconds (spec[k].delayA)));
+      neck.SetChannelAttribute ("Delay", TimeValue (Time::FromDouble (spec[k].delayA, Time::MS)));
       p.neck = neck.Install (p.ra, p.rb);
       p.acc1 = access.Install (p.rb, srv);
 
@@ -258,7 +258,7 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
   const PathLinks &p = g_paths[k];
   Ptr<PointToPointNetDevice> devA = DynamicCast<PointToPointNetDevice> (p.neck.Get (0));
   devA->SetDataRate (DataRate (static_cast<uint64_t> (s.rateMbps * 1e6)));
-  devA->GetChannel ()->SetAttribute ("Delay", TimeValue (MilliSeconds (s.delayMs)));
+  devA->GetChannel ()->SetAttribute ("Delay", TimeValue (Time::FromDouble (s.delayMs, Time::MS)));
   g_dataEm[k]->SetAttribute ("ErrorRate", DoubleValue (s.cut ? 1.0 : s.loss));
   g_cutEm[k]->SetAttribute ("ErrorRate", DoubleValue (s.cut ? 1.0 : 0.0));
 
@@ -460,6 +460,7 @@ main (int argc, char *argv[])
 
   SystemPath::MakeDirectories (outPrefix);
   g_events.open ((outPrefix + "/events.csv").c_str ());
+  g_events << std::setprecision (9);
   g_events << "t_app_s,path,label,rate_mbps,delay_ms,loss,cut" << std::endl;
   InstallErrorModels (paths);
   for (uint32_t k = 0; k < paths.size (); ++k)

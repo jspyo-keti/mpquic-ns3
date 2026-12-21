@@ -26,7 +26,7 @@
 |---|---|---|
 | 링크·노드 생성 | 경로마다 변수(`n1n8`, `d6d9`, `rate0a` 등)를 따로 씀 | 경로 설정 배열과 반복문. 경로 수 N을 늘릴 수 있음 |
 | 링크 값 | 0.1 s마다 [a, b]에서 무작위로 다시 뽑는 루프 | 루프 없음. 프로파일 값 고정(`rateA`, `delayA`) |
-| 지연 값 | `Time::FromInteger (…, Time::MS)` (소수점 버림) | `MilliSeconds (double)` |
+| 지연 값 | `Time::FromInteger (…, Time::MS)` (소수점 버림) | `Time::FromDouble (ms, Time::MS)` (소수점 유지. 이 ns-3의 `MilliSeconds`는 `uint64_t`·`int64x64_t` 오버로드뿐이라(`nstime.h` 1297·1301) double을 넣으면 `uint64_t`로 바뀌어 소수점이 버려진다. Task 1의 `MilliSeconds (double)`은 Task 2 검토에서 고침) |
 | 교차 트래픽 노드 | 노드 0, 2, 3, 7 (TCP 쪽 노드, 앱 없음) | 없음 |
 | 노드 번호 | 클라이언트 4, 서버 5, 라우터 1·8·6·9 | 클라이언트 0, 서버 1, 경로 k 라우터 A = 2+2k, B = 3+2k |
 | IP 주소 | 10.1.4~10.1.10 등 구간별로 임의 | `10.<k+1>.<구간>.0/24` (구간 1 = 클라이언트–A, 2 = A–B, 3 = B–서버), 왼쪽 .1, 오른쪽 .2 |
@@ -48,11 +48,11 @@ QUIC 설정(`Config::SetDefault` 버퍼 4개 40,000,000, `EnableMultipath`, `CcT
 
 - `struct LinkState { rateMbps, delayMs, loss, cut }`: 경로 하나의 병목 상태.
 - `InstallErrorModels (paths)`: 경로마다 `RateErrorModel` 2개를 처음에 한 번 만들어 붙인다. 데이터 방향용은 라우터 B쪽 장치(`neck.Get(1)`) `ReceiveErrorModel`, 단절용은 라우터 A쪽 장치(`neck.Get(0)`) `ReceiveErrorModel`(평소 손실률 0). 둘 다 패킷 단위(`ERROR_UNIT_PACKET`). 이벤트 때는 `ErrorRate`만 바꾸고 다시 붙이지 않는다.
-- `ApplyLinkState (k, s, label)`: 라우터 A쪽 장치 `SetDataRate`(데이터 방향만), 채널 `Delay` = `MilliSeconds (delayMs)`(양방향), 데이터 방향 오류 모델 손실률 = `cut ? 1 : loss`, 단절용 오류 모델 = `cut ? 1 : 0`. 부를 때마다 `events.csv`에 1줄. 대역폭 0 이하, 지연 음수, 손실 [0, 1] 밖이면 `NS_FATAL_ERROR`.
+- `ApplyLinkState (k, s, label)`: 라우터 A쪽 장치 `SetDataRate`(데이터 방향만), 채널 `Delay` = `Time::FromDouble (delayMs, Time::MS)`(양방향, 소수점 유지), 데이터 방향 오류 모델 손실률 = `cut ? 1 : loss`, 단절용 오류 모델 = `cut ? 1 : 0`. 부를 때마다 `events.csv`에 1줄. 대역폭 0 이하, 지연 음수, 손실 [0, 1] 밖이면 `NS_FATAL_ERROR`.
 - `ScheduleLinkState (tApp, k, s, label)`: 시뮬레이션 시각 `commStart + tApp`에 `ApplyLinkState`를 예약한다. 과거 시각이면 `NS_FATAL_ERROR`. (Task 3 시나리오가 쓴다. `--scenario=none`에서는 부르지 않는다.)
 - 초기 상태: `InitialLinkState (k, spec)`이 [a, b]에서 값을 정한다(a < b일 때만 난수, 프로파일 기본값은 a = b라 난수를 쓰지 않음). 이 값으로 병목 양쪽 장치를 설치하고, 이어서 `ApplyLinkState (k, init, "init")`를 부른다(초기 설정 경로 통일).
 - 난수 스트림(경로 k): 데이터 방향 오류 모델 `UniformRandomVariable` `SetStream (1000 + 10k)`, 대역폭 `1000 + 10k + 1`, 지연 `1000 + 10k + 2`, 단절용 오류 모델 `1000 + 10k + 3`(손실률이 0 또는 1이라 결과에 영향 없음. 자동 스트림 번호를 소비하지 않게 고정).
-- `events.csv`(`--outPrefix` 아래): `t_app_s,path,label,rate_mbps,delay_ms,loss,cut`. 시각은 앱 시각이다. 초기 상태는 클라이언트 시작 전(시뮬레이션 0 s)에 적용되지만 앱 시각 0으로 적는다.
+- `events.csv`(`--outPrefix` 아래, `std::setprecision (9)`): `t_app_s,path,label,rate_mbps,delay_ms,loss,cut`. 시각은 앱 시각이다. 초기 상태는 클라이언트 시작 전(시뮬레이션 0 s)에 적용되지만 앱 시각 0으로 적는다.
 
 ### 손실 처리: `wns3-mpquic-two-path.cc`와 다른 점
 
@@ -62,6 +62,8 @@ QUIC 설정(`Config::SetDefault` 버퍼 4개 40,000,000, `EnableMultipath`, `CcT
 | 단위 | `RateErrorModel` 기본값 바이트(`error-model.cc` 157~158). `LossRate` 0.000008 = 1500 B 패킷 약 1.2% | 패킷(`ERROR_UNIT_PACKET`). 지시서 값(0.05% 등)은 패킷 손실률이다. 바이트 단위로 0.0005면 1500 B 패킷 손실이 50%를 넘는다 |
 | 난수 스트림 | 자동 번호(오류 모델 생성 순서에 따라 바뀜) | 경로별 고정 번호(위). 다른 경로 손실률을 바꿔도 그 경로 손실 패턴(몇 번째 패킷이 버려지는지)이 바뀌지 않는다 |
 | 단절 | 없음 | 라우터 A·B쪽 장치 모두 손실 1 (양방향) |
+
+- `RateErrorModel`은 손실률이 0이나 1이어도 패킷마다 난수를 하나 뽑는다. 그래서 경로 k에 단절을 걸면 단절 동안 받은 패킷 수만큼 경로 k 데이터 방향 스트림이 진행해, 그 뒤 경로 k의 손실 순서가 바뀐다(다른 경로 스트림은 영향 없음).
 
 ### 그 밖의 변경 (Task 1 검토 반영)
 
