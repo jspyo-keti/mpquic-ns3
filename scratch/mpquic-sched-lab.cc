@@ -202,6 +202,7 @@ static Ptr<netsimulyzer::LogStream> g_nsLog;
 // cut) and throttled transmission bubbles at the routers.
 static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
 static std::vector<netsimulyzer::Color3> g_nsPathColor;
+static std::vector<bool> g_pathCut;      // current cut state per path (NetSimulyzer bubbles)
 
 // Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
 // delay 1000+10k+2, cut model 1000+10k+3 (its draws never change the outcome).
@@ -282,6 +283,10 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
   double tApp = std::max (0.0, Simulator::Now ().GetSeconds () - g_commStart);
   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
+  if (k < g_pathCut.size ())
+    {
+      g_pathCut[k] = s.cut;
+    }
   if (k < g_nsLinks.size ())
     {
       g_nsLinks[k]->SetColor (s.cut ? netsimulyzer::GRAY_50 : g_nsPathColor[k]);
@@ -312,6 +317,7 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
 // data direction at router A (path color), ACK direction at router B (gray, smaller).
 struct NsTxBubble
 {
+  uint32_t path;
   Ptr<netsimulyzer::NodeConfiguration> node;
   netsimulyzer::Color3 color;
   double size;
@@ -323,12 +329,15 @@ void
 NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
 {
   double now = Simulator::Now ().GetSeconds ();
-  if (b->last >= 0 && now - b->last < b->interval)
+  // While the path is cut every transmission is drawn (black): these few packets
+  // (TLP probes) are lost and would otherwise be hidden by the sampling.
+  bool cut = b->path < g_pathCut.size () && g_pathCut[b->path];
+  if (!cut && b->last >= 0 && now - b->last < b->interval)
     {
       return;
     }
   b->last = now;
-  b->node->Transmit (Seconds (b->interval), b->size, b->color);
+  b->node->Transmit (Seconds (b->interval), b->size, cut ? netsimulyzer::BLACK : b->color);
 }
 
 // NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
@@ -949,6 +958,7 @@ main (int argc, char *argv[])
                                                  netsimulyzer::ORANGE, netsimulyzer::PURPLE};
       g_nsPathColor.clear ();
       g_nsLinks.clear ();
+      g_pathCut.assign (paths.size (), false);
       for (uint32_t k = 0; k < paths.size (); ++k)
         {
           Ptr<Node> ra = paths[k].neck.Get (0)->GetNode ();
@@ -956,12 +966,14 @@ main (int argc, char *argv[])
           g_nsPathColor.push_back (pathColors[k % 5]);
           g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
           auto dataTx = std::make_shared<NsTxBubble> ();
+          dataTx->path = k;
           dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
           dataTx->color = pathColors[k % 5];
           dataTx->size = 8.0;
           dataTx->interval = netsimInterval;
           paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
           auto ackTx = std::make_shared<NsTxBubble> ();
+          ackTx->path = k;
           ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
           ackTx->color = netsimulyzer::GRAY_50;
           ackTx->size = 4.0;

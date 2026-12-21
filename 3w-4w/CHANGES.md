@@ -871,3 +871,83 @@ index 3ad95ce..41a9477 100644
    delete anim;
    g_events.close ();
 ```
+
+## NetSimulyzer 패킷 비행 표시: `netsim_packets.py` (브랜치 feat/w3-netsim-packets)
+
+- NetSimulyzer에는 패킷이 링크를 따라 움직이는 표시가 없다. 그래서 `--netsim`이 이미 남기는 송신 원 이벤트(`node-transmit`, 라우터 A=데이터, 라우터 B=ACK 방향)를 읽어, 작은 구(sphere)가 날아가는 위치 이벤트를 JSON에 덧붙이는 후처리 스크립트 `3w-4w/netsim_packets.py`를 만들었다.
+  - 데이터: 라우터 A → B → 서버(경로 색). ACK 방향: 라우터 B → A → 클라이언트(회색). 그 순간 경로가 끊겨 있으면 검정(잃어버릴 패킷).
+  - 시간은 보기 좋게 늘린 값이다: 병목 구간 = (전파 지연 + 1,500 B 전송 시간) × `--scale`(기본 20), 접속 구간 = `--access`(기본 0.05 s). 경로 간 지연 차이는 유지되지만 실제 도착 시각은 아니다.
+  - 표시 개수는 송신 원과 같다(장치마다 `--netsimInterval`, 기본 0.1 s에 하나). 더 촘촘히 보려면 `--netsimInterval=0.05` 등으로 돌린다.
+- 시뮬레이션 안에서 구를 움직이는 방식(노드 64개 + 이동 모델 + 위치 폴링)을 먼저 해 봤는데, 결과가 달라졌다(ho_blackout 5 MB: rx_bytes 3,796,674 → 4,157,710). 이동만 하거나 폴링만 할 때는 같았고, 둘을 같이 할 때만 달라졌다(원인 미확인, 같은 조건 반복 실행은 결정적). 결과를 건드리지 않도록 후처리 방식으로 바꿨다.
+- 프로그램 변경: 경로가 끊긴 동안에는 송신 원을 샘플링하지 않고 모두 검정으로 그린다(단절 중 TLP 몇 개가 샘플링에 가려지지 않게). 켬/끔 결과 같음(ho_blackout 5 MB, ho_fade 기본 인자 fct 13.6299541, rx 트레이스 동일).
+- 확인: `tests/test_netsim_packets.py` 3개 포함 단위 시험 18개 통과. ho_fade 토큰 506개, ho_blackout 325개(검정 6개).
+
+사용:
+
+```bash
+python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json
+```
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 41a9477..6fdb8e4 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -203,4 +203,5 @@ static Ptr<netsimulyzer::LogStream> g_nsLog;
+ static std::vector<Ptr<netsimulyzer::LogicalLink> > g_nsLinks;
+ static std::vector<netsimulyzer::Color3> g_nsPathColor;
++static std::vector<bool> g_pathCut;      // current cut state per path (NetSimulyzer bubbles)
+ 
+ // Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
+@@ -283,4 +284,8 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
+   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
+            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
++  if (k < g_pathCut.size ())
++    {
++      g_pathCut[k] = s.cut;
++    }
+   if (k < g_nsLinks.size ())
+     {
+@@ -313,4 +318,5 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
+ struct NsTxBubble
+ {
++  uint32_t path;
+   Ptr<netsimulyzer::NodeConfiguration> node;
+   netsimulyzer::Color3 color;
+@@ -324,10 +330,13 @@ NsTx (std::shared_ptr<NsTxBubble> b, Ptr<const Packet>)
+ {
+   double now = Simulator::Now ().GetSeconds ();
+-  if (b->last >= 0 && now - b->last < b->interval)
++  // While the path is cut every transmission is drawn (black): these few packets
++  // (TLP probes) are lost and would otherwise be hidden by the sampling.
++  bool cut = b->path < g_pathCut.size () && g_pathCut[b->path];
++  if (!cut && b->last >= 0 && now - b->last < b->interval)
+     {
+       return;
+     }
+   b->last = now;
+-  b->node->Transmit (Seconds (b->interval), b->size, b->color);
++  b->node->Transmit (Seconds (b->interval), b->size, cut ? netsimulyzer::BLACK : b->color);
+ }
+ 
+@@ -950,4 +959,5 @@ main (int argc, char *argv[])
+       g_nsPathColor.clear ();
+       g_nsLinks.clear ();
++      g_pathCut.assign (paths.size (), false);
+       for (uint32_t k = 0; k < paths.size (); ++k)
+         {
+@@ -957,4 +967,5 @@ main (int argc, char *argv[])
+           g_nsLinks.push_back (linkHelper.Link (ra, rb, pathColors[k % 5]));
+           auto dataTx = std::make_shared<NsTxBubble> ();
++          dataTx->path = k;
+           dataTx->node = ra->GetObject<netsimulyzer::NodeConfiguration> ();
+           dataTx->color = pathColors[k % 5];
+@@ -963,4 +974,5 @@ main (int argc, char *argv[])
+           paths[k].neck.Get (0)->TraceConnectWithoutContext ("MacTx", MakeBoundCallback (&NsTx, dataTx));
+           auto ackTx = std::make_shared<NsTxBubble> ();
++          ackTx->path = k;
+           ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
+           ackTx->color = netsimulyzer::GRAY_50;
+```

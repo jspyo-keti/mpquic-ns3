@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Add flying packet tokens to a mpquic-sched-lab NetSimulyzer JSON (post-processing).
+
+NetSimulyzer has no packet animation. mpquic-sched-lab --netsim already writes sampled
+"node-transmit" events (one per router device per --netsimInterval):
+  router A of path k (node 2+2k): data leaving on the bottleneck (path color)
+  router B of path k (node 3+2k): ACK direction leaving on the bottleneck (gray)
+This script turns each of them into a small sphere that flies
+  data: router A -> router B -> server        ACK: router B -> router A -> client
+and writes a new JSON. The simulation is not touched, so results stay exactly the same
+(moving extra nodes inside the simulation changed results, see 3w-4w/CHANGES.md).
+
+Timing is stylized: bottleneck hop = (propagation delay + 1500 B serialization) x --scale,
+access hop = --access s. Relative path delays are kept; arrival times are not the real
+ones. Tokens are black while the path is cut (the packet is lost).
+
+Usage:
+  python3 netsim_packets.py ho_fade.json --events events.csv --summary summary.csv \
+      -o ho_fade_pkts.json [--scale 20] [--access 0.05] [--step 0.02]
+"""
+import argparse
+import csv
+import json
+
+BLACK = {"red": 0, "green": 0, "blue": 0}
+GRAY = {"red": 128, "green": 128, "blue": 128}
+PARK = {"x": 50.0, "y": 35.0, "z": -20.0}   # below the ground plane
+POOL = 64
+TOKEN_Z = 3.0
+PKT_BYTES = 1500
+
+
+def load_link_states(events_csv):
+    """Per path: list of (t_app, rate_mbps, delay_ms, cut) in time order."""
+    states = {}
+    with open(events_csv, newline="") as f:
+        for r in csv.DictReader(f):
+            k = int(r["path"])
+            states.setdefault(k, []).append(
+                (float(r["t_app_s"]), float(r["rate_mbps"]), float(r["delay_ms"]), r["cut"] == "1"))
+    for k in states:
+        states[k].sort(key=lambda s: s[0])
+    return states
+
+
+def state_at(states, k, t_app):
+    cur = states[k][0]
+    for s in states[k]:
+        if s[0] <= t_app + 1e-12:
+            cur = s
+        else:
+            break
+    return cur
+
+
+def comm_start(summary_csv):
+    with open(summary_csv, newline="") as f:
+        return float(next(csv.DictReader(f))["comm_start_s"])
+
+
+def flight(points, t0, durations, step):
+    """(t, x, y, z) samples along consecutive segments, ending exactly at the last point."""
+    out = []
+    t = t0
+    for (a, b), dur in zip(zip(points, points[1:]), durations):
+        n = max(1, int(round(dur / step)))
+        for i in range(n):
+            f = i / n
+            out.append((t + f * dur, a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), TOKEN_Z))
+        t += dur
+    last = points[-1]
+    out.append((t, last[0], last[1], TOKEN_Z))
+    return out
+
+
+def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02):
+    nodes = {n["id"]: n for n in doc["nodes"]}
+    pos = {i: (n["position"]["x"], n["position"]["y"]) for i, n in nodes.items()}
+    n_paths = len(states)
+    first_id = max(nodes) + 1
+    for i in range(POOL):
+        doc["nodes"].append({
+            "base-color": GRAY, "id": first_id + i, "label-enabled": False,
+            "model": "models/simple/sphere.obj", "name": "pkt%d" % i,
+            "offset": {"x": 0.0, "y": 0.0, "z": 0.0}, "orientation": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "position": dict(PARK), "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+            "target-scale": {"height": 2.0, "keep-ratio": True},
+            "trail-color": GRAY, "trail-enabled": False, "type": "node", "visible": True})
+
+    new_events = []
+    busy_until = [0.0] * POOL
+    nxt = 0
+    launched = 0
+    for e in doc["events"]:
+        if e.get("type") != "node-transmit":
+            continue
+        nid = e["id"]
+        if nid < 2 or nid >= 2 + 2 * n_paths:
+            continue
+        k = (nid - 2) // 2
+        data = (nid % 2 == 0)
+        t = e["nanoseconds"] / 1e9
+        st = state_at(states, k, t - t_comm)
+        rate = st[1] if data else states[k][0][1]   # ACK direction keeps the initial rate
+        real = st[2] / 1000.0 + PKT_BYTES * 8 / (rate * 1e6)
+        d1 = max(access, real * scale)
+        a, b = 2 + 2 * k, 3 + 2 * k
+        pts = [pos[a], pos[b], pos[1]] if data else [pos[b], pos[a], pos[0]]
+        samples = flight(pts, t, [d1, access], step)
+        # pick a free token (round robin); reuse the oldest if all are flying
+        for _ in range(POOL):
+            if busy_until[nxt] <= t:
+                break
+            nxt = (nxt + 1) % POOL
+        tok = first_id + nxt
+        busy_until[nxt] = samples[-1][0]
+        nxt = (nxt + 1) % POOL
+        color = BLACK if st[3] else (e.get("color", GRAY) if data else GRAY)
+        ns = int(round(t * 1e9))
+        new_events.append({"color": color, "color-type": "base", "id": tok, "nanoseconds": ns,
+                           "type": "node-color"})
+        for (ts, x, y, z) in samples:
+            new_events.append({"id": tok, "nanoseconds": int(round(ts * 1e9)), "type": "node-position",
+                               "x": x, "y": y, "z": z})
+        new_events.append({"id": tok, "nanoseconds": int(round(samples[-1][0] * 1e9)) + 1,
+                           "type": "node-position", **PARK})
+        launched += 1
+
+    # merge, keeping the original order for equal times (stable sort)
+    allev = doc["events"] + new_events
+    allev.sort(key=lambda ev: ev.get("nanoseconds", 0))
+    doc["events"] = allev
+    max_t = max(ev.get("nanoseconds", 0) for ev in allev)
+    if doc.get("configuration", {}).get("max-time", 0) < max_t:
+        doc["configuration"]["max-time"] = max_t
+    return launched
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("json")
+    ap.add_argument("--events", required=True, help="events.csv of the same run")
+    ap.add_argument("--summary", required=True, help="summary.csv of the same run (comm_start_s)")
+    ap.add_argument("-o", "--out", required=True)
+    ap.add_argument("--scale", type=float, default=20.0)
+    ap.add_argument("--access", type=float, default=0.05)
+    ap.add_argument("--step", type=float, default=0.02)
+    a = ap.parse_args()
+    with open(a.json) as f:
+        doc = json.load(f)
+    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step)
+    with open(a.out, "w") as f:
+        json.dump(doc, f)
+    print("tokens launched: %d -> %s" % (n, a.out))
+
+
+if __name__ == "__main__":
+    main()

@@ -17,6 +17,7 @@
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `../scratch/mpquic-sched-lab.cc` | 새 실험 프로그램(프로파일·시나리오 CLI, `summary.csv`·`events.csv`). 변경 내용은 `CHANGES.md` |
+| `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
 | `CHANGES.md` | 3w-4w 코드 변경 기록(Task 1~6) |
 
@@ -53,6 +54,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
 - `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색)과 송신 원, 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 패킷 이동 애니메이션은 없으므로 NetAnim으로 본다. Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
+- 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`으로 후처리한 JSON을 연다(데이터=경로 색, ACK=회색, 단절 중=검정, 시간은 늘린 값).
 - 둘 다 켜도 결과 파일은 끄고 돌린 것과 같다. 자세한 내용은 `CHANGES.md`.
 
 ### 3주차 5-seed 실행 (tmux)
