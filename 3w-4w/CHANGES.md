@@ -312,3 +312,176 @@ after:  CXXFLAGS = ['-O0', '-ggdb', '-g3', '-Wall', '-Werror', '-std=c++11', '-s
 
 - 확인: `./waf configure --enable-examples --enable-tests` 후 `./waf build` 성공(경고 없음, 13분 24초). 같은 인자(wifi5g, ho_fade, MinRTT, seed 1)로 돌린 결과가 C++11 빌드 때와 같다: fct_s 13.6299541, p0_rx_bytes 18558930, p1_rx_bytes 7917217.
 - 새로 클론할 때는 `git clone --recurse-submodules` 또는 클론 뒤 `git submodule update --init`이 필요하다.
+
+## NetSimulyzer 출력 옵션 `--netsim` (브랜치 feat/w3-netsimulyzer)
+
+- 새 인자: `--netsim=<파일.json>`(비우면 끔), `--netsimInterval`(처리량 그래프 간격, 기본 0.1 s).
+- 내용:
+  - 노드 6개: 클라이언트(스마트폰 모델), 서버(서버 모델), 라우터 P<k>-A/B(기지국 모델). 위치는 NetAnim과 같다(고정 위치, 난수 사용 없음).
+  - 처리량 그래프 1개에 선 3개: P<k> 라우터 B 수신(데이터 방향 손실 모델을 통과한 바이트, `MacRx`), 앱 수신(sink `Rx`). 단위 Mb/s.
+  - 로그 "Link events (app time)": `events.csv`와 같은 내용(init 포함)을 문장으로 남긴다.
+- 그래프 x축은 시뮬레이션 시각(앱 시각 + commStart)이고, 로그 문장의 `t_app`은 앱 시각이다.
+- 앱 수신 그래프는 HoL이 풀릴 때 한꺼번에 넘어오는 데이터 때문에 순간값이 링크 속도보다 크게 나올 수 있다(예: 60.7 Mb/s).
+- 확인: wifi5g, ho_fade, MinRTT, seed 1에서 `--netsim`을 켜도 `summary.csv`(sim_wall_s 제외), `events.csv`, `scheduler1-rx.txt`가 끄고 돌린 결과와 같다. JSON 44,765 B, 노드 6, 시리즈 4(선 3 + 묶음 1), 로그 7줄.
+- 보는 법: Windows용 NetSimulyzer 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 JSON을 Load.
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index bc2bd28..8ab982e 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -40,4 +40,5 @@
+ #include "ns3/flow-monitor-module.h"
+ #include "ns3/netanim-module.h"
++#include "ns3/netsimulyzer-module.h"
+ #include <chrono>
+ #include <algorithm>
+@@ -195,4 +196,6 @@ static std::vector<Ptr<RateErrorModel> > g_dataEm;  // router B side device (dat
+ static std::vector<Ptr<RateErrorModel> > g_cutEm;   // router A side device (cut only)
+ static std::ofstream g_events;
++// NetSimulyzer event log (only with --netsim); null otherwise.
++static Ptr<netsimulyzer::LogStream> g_nsLog;
+ 
+ // Random stream numbers of path k: data loss 1000+10k, rate 1000+10k+1,
+@@ -275,4 +278,24 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
+   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
+            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
++  if (g_nsLog)
++    {
++      std::ostringstream m;
++      m << "t_app=" << tApp << " s  P" << k << " " << label << ": " << s.rateMbps << " Mbps, "
++        << s.delayMs << " ms, loss " << s.loss << (s.cut ? ", CUT" : "") << "\n";
++      g_nsLog->Write (m.str ());
++    }
++}
++
++// NetSimulyzer throughput hooks (only with --netsim).
++void
++NsDevRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p)
++{
++  sink->AddPacketSize (p->GetSize ());
++}
++
++void
++NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Address &)
++{
++  sink->AddPacketSize (p->GetSize ());
+ }
+ 
+@@ -478,4 +501,6 @@ main (int argc, char *argv[])
+   double animStart = 0.0;         // app time (s)
+   double animStop = 5.0;          // app time (s)
++  std::string netsimFile = "";    // empty = no NetSimulyzer output
++  double netsimInterval = 0.1;    // throughput graph interval (s)
+ 
+   // BLEST/ECF attributes: defaults as the week 1-2 sweeps passed them
+@@ -503,4 +528,6 @@ main (int argc, char *argv[])
+   cmd.AddValue ("animStart", "NetAnim start, app time (s)", animStart);
+   cmd.AddValue ("animStop", "NetAnim stop, app time (s)", animStop);
++  cmd.AddValue ("netsim", "NetSimulyzer JSON file; empty = off", netsimFile);
++  cmd.AddValue ("netsimInterval", "NetSimulyzer throughput interval (s)", netsimInterval);
+   cmd.Parse (argc, argv);
+ 
+@@ -546,4 +573,8 @@ main (int argc, char *argv[])
+       NS_FATAL_ERROR ("--animStart must be >= 0 and --animStop > --animStart");
+     }
++  if (!netsimFile.empty () && netsimInterval <= 0)
++    {
++      NS_FATAL_ERROR ("--netsimInterval must be > 0");
++    }
+   g_commStart = commStart;
+   g_maxSimTime = maxSimTime;
+@@ -606,4 +637,15 @@ main (int argc, char *argv[])
+   g_events << "t_app_s,path,label,rate_mbps,delay_ms,loss,cut" << std::endl;
+   InstallErrorModels (paths);
++
++  // NetSimulyzer: orchestrator and event log are created before the "init" rows so
++  // the initial link states appear in the log too. Writes the JSON on Simulator::Destroy.
++  Ptr<netsimulyzer::Orchestrator> nsOrch;
++  if (!netsimFile.empty ())
++    {
++      nsOrch = CreateObject<netsimulyzer::Orchestrator> (netsimFile);
++      nsOrch->SetAttribute ("PollMobility", BooleanValue (false));   // positions are fixed
++      g_nsLog = CreateObject<netsimulyzer::LogStream> (nsOrch);
++      g_nsLog->SetAttribute ("Name", StringValue ("Link events (app time)"));
++    }
+   // Devices stay installed with the normal state (ACK direction keeps it); only the
+   // applied initial state differs: ho_mbb_emul starts P1 in the weak 5G state.
+@@ -645,7 +687,6 @@ main (int argc, char *argv[])
+   ThroughputMonitor (&flowmon, monitor, stream, &paths);
+ 
+-  // NetAnim (only with --anim): fixed positions, no packet metadata, window in app time.
+-  AnimationInterface *anim = 0;
+-  if (!animFile.empty ())
++  // Fixed positions for NetAnim and NetSimulyzer (constant-position mobility, no randomness).
++  if (!animFile.empty () || !netsimFile.empty ())
+     {
+       AnimationInterface::SetConstantPosition (cli, 0, 50);
+@@ -656,4 +697,58 @@ main (int argc, char *argv[])
+           AnimationInterface::SetConstantPosition (paths[k].neck.Get (1)->GetNode (), 70, 20 + 30 * k);
+         }
++    }
++
++  // NetSimulyzer (only with --netsim): node models, per-path data throughput at router B
++  // (after the data-direction loss model) and app-level received throughput, one graph.
++  if (nsOrch)
++    {
++      netsimulyzer::NodeConfigurationHelper nodeHelper (nsOrch);
++      nodeHelper.Set ("Height", netsimulyzer::OptionalValue<double> (6.0));
++      nodeHelper.Set ("Model", netsimulyzer::models::SMARTPHONE_VALUE);
++      nodeHelper.Set ("Name", StringValue ("Client (sender)"));
++      nodeHelper.Install (cli);
++      nodeHelper.Set ("Model", netsimulyzer::models::SERVER_VALUE);
++      nodeHelper.Set ("Name", StringValue ("Server (sink)"));
++      nodeHelper.Install (srv);
++      nodeHelper.Set ("Model", netsimulyzer::models::CELL_TOWER_POLE_VALUE);
++      for (uint32_t k = 0; k < paths.size (); ++k)
++        {
++          std::ostringstream a, b;
++          a << "P" << k << "-A";
++          b << "P" << k << "-B";
++          nodeHelper.Set ("Name", StringValue (a.str ()));
++          nodeHelper.Install (paths[k].neck.Get (0)->GetNode ());
++          nodeHelper.Set ("Name", StringValue (b.str ()));
++          nodeHelper.Install (paths[k].neck.Get (1)->GetNode ());
++        }
++
++      const netsimulyzer::Color3Value colors[] = {netsimulyzer::BLUE_VALUE, netsimulyzer::RED_VALUE,
++                                    netsimulyzer::GREEN_VALUE, netsimulyzer::ORANGE_VALUE,
++                                    netsimulyzer::PURPLE_VALUE};
++      Ptr<netsimulyzer::SeriesCollection> coll = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
++      coll->SetAttribute ("Name", StringValue ("Throughput (Mb/s): per path and app"));
++      for (uint32_t k = 0; k < paths.size (); ++k)
++        {
++          std::ostringstream n;
++          n << "P" << k << " data rx at router B";
++          Ptr<netsimulyzer::ThroughputSink> ts = CreateObject<netsimulyzer::ThroughputSink> (nsOrch, n.str ());
++          ts->SetUnit (netsimulyzer::ThroughputSink::MBit);
++          ts->SetInterval (Seconds (netsimInterval));
++          ts->GetSeries ()->SetAttribute ("Color", colors[k % 5]);
++          paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacRx", MakeBoundCallback (&NsDevRx, ts));
++          coll->Add (ts->GetSeries ());
++        }
++      Ptr<netsimulyzer::ThroughputSink> appTs = CreateObject<netsimulyzer::ThroughputSink> (nsOrch, "App rx (sink)");
++      appTs->SetUnit (netsimulyzer::ThroughputSink::MBit);
++      appTs->SetInterval (Seconds (netsimInterval));
++      appTs->GetSeries ()->SetAttribute ("Color", netsimulyzer::BLACK_VALUE);
++      sinkApps.Get (0)->TraceConnectWithoutContext ("Rx", MakeBoundCallback (&NsAppRx, appTs));
++      coll->Add (appTs->GetSeries ());
++    }
++
++  // NetAnim (only with --anim): no packet metadata, window in app time.
++  AnimationInterface *anim = 0;
++  if (!animFile.empty ())
++    {
+       anim = new AnimationInterface (animFile);
+       anim->SetMaxPktsPerTraceFile (10000000);   // default 100,000 would roll over to a new file silently
+@@ -697,4 +792,5 @@ main (int argc, char *argv[])
+ 
+   Simulator::Destroy ();
++  g_nsLog = 0;
+   delete anim;
+   g_events.close ();
+```
