@@ -485,3 +485,271 @@ index bc2bd28..8ab982e 100644
    delete anim;
    g_events.close ();
 ```
+
+## ACK 구분 보기: `--animMeta`, NetSimulyzer ACK 그래프 (브랜치 feat/w3-ack-viz)
+
+- `--animMeta=1`: NetAnim에 패킷 헤더를 글자로 넣는다(`EnablePacketMetadata`). Packets 탭이나 패킷을 누르면 QUIC 헤더 `PathID`와 프레임 종류(`STREAM`, `MP_ACK`, `MAX_DATA` 등)가 보인다. 파일이 커서(앱 시각 1~3 s 구간 8.1 MB) `--animStart`/`--animStop`으로 짧게 잡는다. 켜면 ns-3 패킷 출력 문장이 stderr로 많이 나온다(1~3 s 구간 1.6 MB). 결과에는 영향이 없다.
+  - MP_ACK 프레임 안의 경로 번호는 원본 `QuicSubheader::Print`가 `uint8_t`를 문자로 찍어서 깨져 보인다. QUIC 헤더의 `PathID`는 정상이다(src는 고치지 않음).
+- `--netsim` 그래프 2개 추가(초당 개수, 0.1 s 간격):
+  - "MP_ACK frames/s arriving at the client, by path and link": `MP_ACK(Pj) via link Pk`(경로 j에 대한 MP_ACK가 링크 k로 도착), `ACK-only packets via link Pk`.
+  - "MP_ACK frames/s arriving at the server, by link": 클라이언트가 보낸 MP_ACK(데이터에 얹힌 것 포함).
+  - 다른 경로의 MP_ACK가 처음 보이면 이벤트 로그에 한 줄 남긴다.
+- 세는 위치: QUIC 패킷이 1,504 B UDP라 1,500 B MTU를 넘어 IP 조각으로 나뉜다(NetAnim 메타에서 확인: 1,500 + 44 B). 라우터에서 조각 단위로 보면 프레임을 놓치므로, 받는 호스트의 `Ipv4L3Protocol` `LocalDeliver`(재조립 뒤)에서 센다. 들어온 인터페이스 k+1 = 경로 k. 패킷은 복사해서 읽기만 한다.
+- 확인(wifi5g, ho_fade, MinRTT, seed 1): `--netsim`·`--animMeta`를 켜도 `summary.csv`(sim_wall_s 제외), `events.csv`, `scheduler1-rx.txt`가 끄고 돌린 결과와 같다.
+  - MP_ACK(P0) via link P0 4,896개, MP_ACK(P1) via link P1 2,137개, 다른 링크로 온 MP_ACK 0개(경로 k의 MP_ACK는 경로 k로만 돌아옴, 논문 3.8절과 일치).
+  - 서버에 도착한 MP_ACK: 링크 P0 14,208개, P1 6,044개. 클라이언트가 거의 모든 데이터 패킷에 MP_ACK를 얹는다(ACK 전용 패킷에 다시 ACK하는 bug 3번과 관련된 것으로 보이나 확인 안 함).
+
+변경 코드(diff, FadeStage 표 줄바꿈은 사용자 편집):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 8ab982e..b434b8d 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -300,4 +300,159 @@ NsAppRx (Ptr<netsimulyzer::ThroughputSink> sink, Ptr<const Packet> p, const Addr
+ }
+ 
++// NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
++// and are IP-fragmented, so frames are counted on the receiving host after reassembly
++// (Ipv4L3Protocol "LocalDeliver", packet starts at the UDP header). The incoming
++// interface gives the link: interface k+1 = path k (CheckInterfaceOrder). Packets are
++// copied and decoded read-only: UDP / QUIC short header / frames, the same frame walk as
++// QuicL5Protocol::DisgregateRecv. Long-header (handshake) packets are skipped.
++struct NsAckView
++{
++  double interval = 0.1;
++  double stop = 0;
++  // srvAck[link][path]: MP_ACK frames for path `path` that arrived at the client
++  // over link `link` (server-to-client direction).
++  std::vector<std::vector<uint32_t> > srvAck;
++  std::vector<uint32_t> srvAckOnly;      // ACK-only packets per link (server to client)
++  std::vector<uint32_t> cliAck;          // MP_ACK frames per link arriving at the server
++  std::vector<std::vector<Ptr<netsimulyzer::XYSeries> > > srvAckSeries;
++  std::vector<Ptr<netsimulyzer::XYSeries> > srvAckOnlySeries;
++  std::vector<Ptr<netsimulyzer::XYSeries> > cliAckSeries;
++  std::vector<std::vector<bool> > crossLogged;
++};
++static NsAckView g_ack;
++
++// Returns false if the packet is not a QUIC short-header packet.
++static bool
++DecodeQuicAcks (const Ipv4Header &ip, Ptr<const Packet> p, std::vector<uint8_t> &mpAckPaths, bool &onlyAck)
++{
++  if (ip.GetProtocol () != UdpL4Protocol::PROT_NUMBER || p->GetSize () < 9)
++    {
++      return false;
++    }
++  Ptr<Packet> c = p->Copy ();
++  UdpHeader udp;
++  c->RemoveHeader (udp);
++  QuicHeader qh;
++  c->RemoveHeader (qh);
++  if (!qh.IsShort ())
++    {
++      return false;
++    }
++  onlyAck = true;
++  while (c->GetSize () > 0)
++    {
++      QuicSubheader sub;
++      if (c->RemoveHeader (sub) == 0)
++        {
++          break;
++        }
++      if (sub.IsMpAck ())
++        {
++          mpAckPaths.push_back (sub.GetPathId ());
++        }
++      else if (!sub.IsAck ())
++        {
++          onlyAck = false;
++        }
++      uint64_t len = sub.GetLength ();
++      if (len > c->GetSize ())
++        {
++          break;
++        }
++      c->RemoveAtStart (len);
++    }
++  return true;
++}
++
++void
++NsAckSrvRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iif)
++{
++  if (iif == 0 || iif > g_ack.srvAck.size ())
++    {
++      return;
++    }
++  uint32_t link = iif - 1;
++  std::vector<uint8_t> paths;
++  bool onlyAck = false;
++  if (!DecodeQuicAcks (ip, p, paths, onlyAck))
++    {
++      return;
++    }
++  for (uint8_t j : paths)
++    {
++      if (j >= g_ack.srvAck[link].size ())
++        {
++          continue;
++        }
++      g_ack.srvAck[link][j]++;
++      if (j != link && !g_ack.crossLogged[link][j] && g_nsLog)
++        {
++          g_ack.crossLogged[link][j] = true;
++          std::ostringstream m;
++          m << "t_app=" << Simulator::Now ().GetSeconds () - g_commStart << " s  first MP_ACK of P"
++            << unsigned (j) << " seen on link P" << link << " (server to client)\n";
++          g_nsLog->Write (m.str ());
++        }
++    }
++  if (onlyAck && !paths.empty ())
++    {
++      g_ack.srvAckOnly[link]++;
++    }
++}
++
++void
++NsAckCliRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iif)
++{
++  if (iif == 0 || iif > g_ack.cliAck.size ())
++    {
++      return;
++    }
++  std::vector<uint8_t> paths;
++  bool onlyAck = false;
++  if (DecodeQuicAcks (ip, p, paths, onlyAck))
++    {
++      g_ack.cliAck[iif - 1] += paths.size ();
++    }
++}
++
++// Appends one point per series (frames or packets per second) and resets the counters.
++void
++NsAckFlush ()
++{
++  double t = Simulator::Now ().GetSeconds ();
++  for (uint32_t k = 0; k < g_ack.srvAck.size (); ++k)
++    {
++      for (uint32_t j = 0; j < g_ack.srvAck[k].size (); ++j)
++        {
++          g_ack.srvAckSeries[k][j]->Append (t, g_ack.srvAck[k][j] / g_ack.interval);
++          g_ack.srvAck[k][j] = 0;
++        }
++      g_ack.srvAckOnlySeries[k]->Append (t, g_ack.srvAckOnly[k] / g_ack.interval);
++      g_ack.cliAckSeries[k]->Append (t, g_ack.cliAck[k] / g_ack.interval);
++      g_ack.srvAckOnly[k] = 0;
++      g_ack.cliAck[k] = 0;
++    }
++  if (t + g_ack.interval <= g_ack.stop + 1e-9)
++    {
++      Simulator::Schedule (Seconds (g_ack.interval), &NsAckFlush);
++    }
++}
++
++static Ptr<netsimulyzer::XYSeries>
++NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
++              const netsimulyzer::Color3Value &color)
++{
++  Ptr<netsimulyzer::XYSeries> s = CreateObject<netsimulyzer::XYSeries> (orch);
++  s->SetAttribute ("Name", StringValue (name));
++  s->SetAttribute ("Legend", StringValue (name));
++  s->SetAttribute ("Color", color);
++  PointerValue x, y;
++  s->GetAttribute ("XAxis", x);
++  s->GetAttribute ("YAxis", y);
++  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("Simulation time (s)"));
++  y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("per second"));
++  return s;
++}
++
+ // Schedules ApplyLinkState at simulation time commStart + tApp.
+ void
+@@ -329,8 +484,16 @@ static LinkState
+ FadeStage (const std::string &profile, uint32_t i)
+ {
+-  static const LinkState wifi5g[4] = {{18, 15, 0.005, false}, {10, 35, 0.02, false},
+-                                      {4, 70, 0.05, false}, {1, 120, 0.12, false}};
+-  static const LinkState drone[4] = {{14, 20, 0.01, false}, {7, 45, 0.03, false},
+-                                     {2, 80, 0.08, false}, {0.5, 120, 0.15, false}};
++  static const LinkState wifi5g[4] = {
++                                        {18, 15, 0.005, false}, 
++                                        {10, 35, 0.02, false},
++                                        {4, 70, 0.05, false}, 
++                                        {1, 120, 0.12, false}
++                                    };
++  static const LinkState drone[4] = {
++                                      {14, 20, 0.01, false}, 
++                                      {7, 45, 0.03, false},
++                                      {2, 80, 0.08, false}, 
++                                      {0.5, 120, 0.15, false}
++                                    };
+   return (profile == "wifi5g") ? wifi5g[i] : drone[i];
+ }
+@@ -503,4 +666,5 @@ main (int argc, char *argv[])
+   std::string netsimFile = "";    // empty = no NetSimulyzer output
+   double netsimInterval = 0.1;    // throughput graph interval (s)
++  bool animMeta = false;          // NetAnim packet metadata (headers as text)
+ 
+   // BLEST/ECF attributes: defaults as the week 1-2 sweeps passed them
+@@ -528,4 +692,5 @@ main (int argc, char *argv[])
+   cmd.AddValue ("animStart", "NetAnim start, app time (s)", animStart);
+   cmd.AddValue ("animStop", "NetAnim stop, app time (s)", animStop);
++  cmd.AddValue ("animMeta", "NetAnim: include packet headers (QUIC PathID, frame types); large file", animMeta);
+   cmd.AddValue ("netsim", "NetSimulyzer JSON file; empty = off", netsimFile);
+   cmd.AddValue ("netsimInterval", "NetSimulyzer throughput interval (s)", netsimInterval);
+@@ -745,4 +910,45 @@ main (int argc, char *argv[])
+       sinkApps.Get (0)->TraceConnectWithoutContext ("Rx", MakeBoundCallback (&NsAppRx, appTs));
+       coll->Add (appTs->GetSeries ());
++
++      // ACK view: MP_ACK frames per path and link, ACK-only packets, MP_ACKs at the server.
++      const uint32_t n = paths.size ();
++      g_ack.interval = netsimInterval;
++      g_ack.stop = stopTime;
++      g_ack.srvAck.assign (n, std::vector<uint32_t> (n, 0));
++      g_ack.srvAckOnly.assign (n, 0);
++      g_ack.cliAck.assign (n, 0);
++      g_ack.crossLogged.assign (n, std::vector<bool> (n, false));
++      g_ack.srvAckSeries.assign (n, std::vector<Ptr<netsimulyzer::XYSeries> > (n));
++      g_ack.srvAckOnlySeries.resize (n);
++      g_ack.cliAckSeries.resize (n);
++      const netsimulyzer::Color3Value crossColors[] = {netsimulyzer::ORANGE_VALUE, netsimulyzer::PURPLE_VALUE,
++                                                      netsimulyzer::YELLOW_VALUE, netsimulyzer::DARK_GREEN_VALUE};
++      Ptr<netsimulyzer::SeriesCollection> srvColl = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
++      srvColl->SetAttribute ("Name", StringValue ("MP_ACK frames/s arriving at the client, by path and link"));
++      Ptr<netsimulyzer::SeriesCollection> cliColl = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
++      cliColl->SetAttribute ("Name", StringValue ("MP_ACK frames/s arriving at the server, by link"));
++      uint32_t cross = 0;
++      for (uint32_t k = 0; k < n; ++k)
++        {
++          for (uint32_t j = 0; j < n; ++j)
++            {
++              std::ostringstream nm;
++              nm << "MP_ACK(P" << j << ") via link P" << k;
++              g_ack.srvAckSeries[k][j] = NsMakeSeries (nsOrch, nm.str (),
++                                                       j == k ? colors[k % 5] : crossColors[cross++ % 4]);
++              srvColl->Add (g_ack.srvAckSeries[k][j]);
++            }
++          std::ostringstream o, c;
++          o << "ACK-only packets via link P" << k;
++          g_ack.srvAckOnlySeries[k] = NsMakeSeries (nsOrch, o.str (), k == 0 ? netsimulyzer::DARK_BLUE_VALUE
++                                                                             : netsimulyzer::DARK_RED_VALUE);
++          srvColl->Add (g_ack.srvAckOnlySeries[k]);
++          c << "MP_ACK at server via link P" << k;
++          g_ack.cliAckSeries[k] = NsMakeSeries (nsOrch, c.str (), colors[k % 5]);
++          cliColl->Add (g_ack.cliAckSeries[k]);
++        }
++      cli->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("LocalDeliver", MakeCallback (&NsAckSrvRx));
++      srv->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("LocalDeliver", MakeCallback (&NsAckCliRx));
++      Simulator::Schedule (Seconds (netsimInterval), &NsAckFlush);
+     }
+ 
+@@ -753,5 +959,5 @@ main (int argc, char *argv[])
+       anim = new AnimationInterface (animFile);
+       anim->SetMaxPktsPerTraceFile (10000000);   // default 100,000 would roll over to a new file silently
+-      anim->EnablePacketMetadata (false);
++      anim->EnablePacketMetadata (animMeta);
+       anim->SetStartTime (Seconds (commStart + animStart));
+       anim->SetStopTime (Seconds (commStart + animStop));
+```
