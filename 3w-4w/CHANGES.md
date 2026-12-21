@@ -951,3 +951,441 @@ index 41a9477..6fdb8e4 100644
            ackTx->node = rb->GetObject<netsimulyzer::NodeConfiguration> ();
            ackTx->color = netsimulyzer::GRAY_50;
 ```
+
+## 시계열 추적 `timeseries.csv`와 시각화 (브랜치 feat/w3-timeseries)
+
+사전 점검 ④(`docs/handover-code-check-4.md`)에서 정리한 시계열 변수를 실제로 기록한다. 송신 쪽(클라이언트) 경로별 상태를 `--tsInterval`(기본 0.1 s)마다 읽어 `timeseries.csv`에 쓴다. 기본으로 켜져 있고(`--tsLog=0`으로 끔), `run_sweep.py`도 이 파일을 항상 보관한다.
+
+| 열 | 내용 | 얻는 방법 |
+|---|---|---|
+| `t_app_s`, `path` | 앱 시각, 경로 | |
+| `subflow_state` | 0 Validating, 1 Active, 2 Closing, 3 Closed | `MpQuicSubFlow::m_subflowState` |
+| `cwnd_B`, `ssthresh_B` | 혼잡 창, 임계값 | `m_tcb->m_cWnd`, `m_ssThresh` |
+| `inflight_B` | 보냈지만 ACK 못 받은 바이트 | 송신 버퍼 `BytesInFlight(k)`를 직접 읽음 |
+| `rtt_last_ms` | 마지막 RTT 표본 | `m_tcb->m_lastRtt` |
+| `srtt_code_ms`, `rttvar_code_ms` | 코드가 계산한 SRTT·RTTVAR(정수 나눗셈 문제 그대로, bug 4번) | `m_smoothedRtt`, `m_rttVar` |
+| `srtt_ewma_ms`, `rttvar_ewma_ms` | RTT 표본으로 다시 계산한 EWMA(RFC 6298, 1/8·1/4) | `m_tcb` `RTT` Trace |
+| `cong_state` | 혼잡 상태(TcpSocketState CongState) | `m_tcb->m_congState` |
+| `tlp_count`, `rto_count` | ACK 없이 보낸 TLP·RTO 횟수 | `m_tcb->m_tlpCount`, `m_rtoCount` |
+| `alarm_running`, `alarm_type` | 손실 감지 타이머 동작 여부, 종류(0 핸드셰이크, 1 early, 2 TLP, 3 RTO) | `m_lossDetectionAlarm.IsRunning()`, `m_alarmType` |
+| `tx_bytes`, `rx_bytes` | 경로별 데이터 방향 누적 송·수신 IP 바이트 | FlowMonitor |
+| `retx_bytes`, `retx_frames` | 다시 보낸 STREAM 바이트·프레임(누적) | 클라이언트 IPv4 `SendOutgoing`에서 STREAM 오프셋이 이미 보낸 최고 오프셋보다 낮으면 재전송으로 셈 |
+| `drop_data_pkts`, `drop_ack_pkts` | 병목에서 버려진 패킷(누적, IP 조각 단위) | 라우터 B·A 장치 `PhyRxDrop` |
+
+- 읽기만 한다. `QuicSocketBase`의 protected 멤버(`m_subflows`, `m_txBuffer`)는 멤버 포인터(`QuicPeek`)로 읽는다. `QuicSocketBase::BytesInFlight()`는 `m_tcb->m_bytesInFlight`에 값을 써 넣고 Peekaboo가 그 값을 읽으므로 쓰지 않았다. src는 바꾸지 않았다.
+- `srtt_ewma`는 RTT Trace를 연결한 첫 샘플링(앱 시각 0.1 s) 뒤 표본부터 계산한다.
+- 재전송 판정은 송신 쪽 오프셋 기준이다. TLP는 새 데이터를 보내므로 재전송으로 세지 않는다.
+
+시각화(옵션을 켰을 때만):
+
+- NetSimulyzer(`--netsim`) 그래프 4개: ① 경로별 cwnd·in-flight(KB) ② RTT 표본·EWMA SRTT·코드 SRTT(ms) ③ 재전송 KB(누적)·병목 드롭(데이터·ACK 방향) ④ TLP 횟수·RTO 횟수·타이머 동작 여부.
+- NetAnim(`--anim`) 노드 카운터 7개: 각 경로 라우터 A 노드에 `cwnd KB`, `in-flight KB`, `RTT sample ms`, `SRTT EWMA ms`, `retx KB (cum.)`, `TLP count`, `RTO count`. NetAnim의 Stats 탭에서 노드와 카운터를 골라 본다(애니메이션 구간 안의 값만 기록됨).
+
+확인:
+
+- ho_blackout(5 MB, maxSimTime 10): `--tsLog=0`, 기본(켬), `--netsim --anim`까지 켠 실행 세 가지 모두 `summary.csv`(sim_wall_s 제외), `events.csv`, `scheduler1-rx.txt`가 이 변경 전과 같다. ho_fade 기본 인자도 fct 13.6299541, rx 트레이스 같음.
+- ho_blackout `timeseries.csv`에 bug 6번이 그대로 보인다: 단절(앱 2.0 s) 뒤 P0 `tlp_count=2`, `rto_count=0`, `alarm_running=0`, `inflight_B` 16,161 > `cwnd_B` 14,458이 끝까지 유지.
+- ho_fade 끝에서 P0 재전송 21,661 B(30프레임), 데이터 방향 드롭 35개. P1은 드롭 3개에 재전송 18프레임(12,996 B)으로 드롭보다 재전송이 많다(원인 확인 안 함).
+- 단위 시험 18개 통과(`run_sweep` 보관 파일 5개로 시험 수정).
+
+변경 코드(diff):
+
+```diff
+diff --git a/3w-4w/run_sweep.py b/3w-4w/run_sweep.py
+index 48f69ac..963a03a 100644
+--- a/3w-4w/run_sweep.py
++++ b/3w-4w/run_sweep.py
+@@ -78,5 +78,5 @@ COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
+ 
+ # files kept for every run; everything else (stdout/stderr, ...) only with --keep-raw or when the run failed
+-KEEP_ALWAYS = ["summary.csv", "events.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
++KEEP_ALWAYS = ["summary.csv", "events.csv", "timeseries.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
+ 
+ 
+@@ -371,5 +371,5 @@ def main():
+     ap.add_argument("--timeout", type=int, default=900, help="per-run timeout in seconds")
+     ap.add_argument("--keep-raw", action="store_true",
+-                    help="keep every file of every run (summary.csv, events.csv, scheduler*-rx.txt, "
++                    help="keep every file of every run (summary.csv, events.csv, timeseries.csv, scheduler*-rx.txt, "
+                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
+     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+diff --git a/3w-4w/tests/test_run_sweep.py b/3w-4w/tests/test_run_sweep.py
+index e5890ec..345dd18 100644
+--- a/3w-4w/tests/test_run_sweep.py
++++ b/3w-4w/tests/test_run_sweep.py
+@@ -164,8 +164,9 @@ class ArgsAndGroupsTest(unittest.TestCase):
+ 
+ FAKE_PROGRAM = """#!/bin/sh
+-# stand-in for mpquic-sched-lab: writes the 4 kept files + one extra file, echoes its args
++# stand-in for mpquic-sched-lab: writes the 5 kept files + one extra file, echoes its args
+ echo "$@" > stdout_args.txt
+ printf '%s\\n' '{header}' '{row}' > summary.csv
+ echo 't_app_s,path,kind,bw_mbps,delay_ms,loss' > events.csv
++echo 't_app_s,path,cwnd_B' > timeseries.csv
+ echo 'rx' > scheduler1-rx.txt
+ echo 'paths' > scheduler1-paths.txt
+@@ -194,5 +195,5 @@ class RunOneTest(unittest.TestCase):
+         return r, raw_root / "wifi5g_ho_fade__MinRTT__s3"
+ 
+-    def test_run_one_ok_keeps_four_files(self):
++    def test_run_one_ok_keeps_five_files(self):
+         r, d = self.run_fake("wifi5g,ho_fade,1,3,2,2,25000000,60,1,1,9.5,25000000,9.5,21.05,15000000,10000000,1.2")
+         self.assertEqual(r["status"], "ok")
+@@ -205,5 +206,5 @@ class RunOneTest(unittest.TestCase):
+         self.assertEqual(set(set(r) - set(run_sweep.COLUMNS)), set())
+         self.assertEqual(sorted(p.name for p in d.iterdir()),
+-                         ["events.csv", "scheduler1-paths.txt", "scheduler1-rx.txt", "summary.csv"])
++                         ["events.csv", "scheduler1-paths.txt", "scheduler1-rx.txt", "summary.csv", "timeseries.csv"])
+ 
+     def test_run_one_incomplete_and_keep_raw(self):
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 6fdb8e4..34588e7 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -41,4 +41,7 @@
+ #include "ns3/netanim-module.h"
+ #include "ns3/netsimulyzer-module.h"
++// mpquic-bulk-send-application.h reuses bulk-send's include guard
++#undef BULK_SEND_APPLICATION_H
++#include "ns3/mpquic-bulk-send-application.h"
+ #include <chrono>
+ #include <algorithm>
+@@ -686,4 +689,219 @@ ThroughputMonitor (FlowMonitorHelper *fmhelper, Ptr<FlowMonitor> flowMon,
+ }
+ 
++// ---- time-series tracking (--tsLog, design check-4) ----
++// Sender-side (client) per-path state sampled every --tsInterval and written to
++// timeseries.csv; optional NetSimulyzer graphs and NetAnim node counters.
++// Everything here only reads state: protected members of QuicSocketBase are reached with
++// member pointers (QuicPeek), in-flight is read from the tx buffer (QuicSocketBase::
++// BytesInFlight would also write m_tcb->m_bytesInFlight, which Peekaboo reads), traces are
++// passive. SRTT from the code (m_smoothedRtt) is logged as is; it is known to be wrong
++// (integer division, bug list 4), so an EWMA of the RTT samples is logged next to it.
++struct QuicPeek : public QuicSocketBase
++{
++  static std::vector<Ptr<MpQuicSubFlow> > QuicSocketBase::*Subflows ()
++  {
++    return &QuicPeek::m_subflows;
++  }
++  static Ptr<QuicSocketTxBuffer> QuicSocketBase::*TxBuffer ()
++  {
++    return &QuicPeek::m_txBuffer;
++  }
++};
++
++struct TsPath
++{
++  bool rttHooked = false;
++  double srtt = -1;        // EWMA of RTT samples (ms), RFC 6298 gains
++  double rttvar = 0;
++  uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
++  uint64_t retxFrames = 0;
++  uint64_t dropData = 0;   // packets dropped on the bottleneck, data direction (router B rx)
++  uint64_t dropAck = 0;    // packets dropped on the bottleneck, ACK direction (router A rx)
++  std::vector<Ptr<netsimulyzer::XYSeries> > ns;   // NetSimulyzer series of this path
++};
++
++struct TsState
++{
++  bool on = false;
++  double interval = 0.1;
++  double stop = 0;
++  Ptr<Application> app;
++  Ptr<QuicSocketBase> sock;
++  std::ofstream out;
++  std::vector<TsPath> p;
++  std::map<uint64_t, uint64_t> maxOffset;   // per stream: highest offset + length sent
++  FlowMonitorHelper *fm = 0;
++  Ptr<FlowMonitor> mon;
++  const std::vector<PathLinks> *paths = 0;
++  AnimationInterface *anim = 0;
++  std::vector<uint32_t> animCounters;
++};
++static TsState g_ts;
++
++enum TsSeries
++{
++  TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_EWMA, TS_SRTT_CODE, TS_RETX, TS_DROP_DATA, TS_DROP_ACK,
++  TS_TLP, TS_RTO, TS_ALARM, TS_N
++};
++
++static void
++TsRtt (uint32_t k, Time, Time v)
++{
++  double r = v.GetSeconds () * 1000.0;
++  if (r <= 0 || k >= g_ts.p.size ())
++    {
++      return;
++    }
++  TsPath &tp = g_ts.p[k];
++  if (tp.srtt < 0)
++    {
++      tp.srtt = r;
++      tp.rttvar = r / 2;
++    }
++  else
++    {
++      tp.rttvar = 0.75 * tp.rttvar + 0.25 * std::fabs (tp.srtt - r);
++      tp.srtt = 0.875 * tp.srtt + 0.125 * r;
++    }
++}
++
++static void
++TsDrop (uint32_t k, bool data, Ptr<const Packet>)
++{
++  if (k < g_ts.p.size ())
++    {
++      (data ? g_ts.p[k].dropData : g_ts.p[k].dropAck)++;
++    }
++}
++
++// Client IPv4 "SendOutgoing" (before fragmentation, packet starts at the UDP header).
++static void
++TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
++{
++  if (iface == 0 || iface > g_ts.p.size () || ip.GetProtocol () != UdpL4Protocol::PROT_NUMBER)
++    {
++      return;
++    }
++  Ptr<Packet> c = p->Copy ();
++  UdpHeader udp;
++  c->RemoveHeader (udp);
++  QuicHeader qh;
++  c->RemoveHeader (qh);
++  if (!qh.IsShort ())
++    {
++      return;
++    }
++  TsPath &tp = g_ts.p[iface - 1];
++  while (c->GetSize () > 0)
++    {
++      QuicSubheader sub;
++      if (c->RemoveHeader (sub) == 0)
++        {
++          break;
++        }
++      uint64_t len = sub.GetLength ();
++      if (sub.IsStream () && sub.GetStreamId () != 0 && len > 0)
++        {
++          uint64_t &hi = g_ts.maxOffset[sub.GetStreamId ()];
++          uint64_t start = sub.GetOffset ();
++          if (start < hi)
++            {
++              tp.retxBytes += std::min (hi, start + len) - start;
++              tp.retxFrames++;
++            }
++          hi = std::max (hi, start + len);
++        }
++      if (len > c->GetSize ())
++        {
++          break;
++        }
++      c->RemoveAtStart (len);
++    }
++}
++
++static void
++TsSample ()
++{
++  double now = Simulator::Now ().GetSeconds ();
++  double tApp = now - g_commStart;
++  if (!g_ts.sock && g_ts.app)
++    {
++      Ptr<MpquicBulkSendApplication> a = DynamicCast<MpquicBulkSendApplication> (g_ts.app);
++      if (a)
++        {
++          g_ts.sock = DynamicCast<QuicSocketBase> (a->GetSocket ());
++        }
++    }
++  // per-path data-direction FlowMonitor counters
++  std::vector<uint64_t> tx (g_ts.p.size (), 0), rx (g_ts.p.size (), 0);
++  Ptr<Ipv4FlowClassifier> cls = DynamicCast<Ipv4FlowClassifier> (g_ts.fm->GetClassifier ());
++  FlowMonitor::FlowStatsContainer st = g_ts.mon->GetFlowStats ();
++  for (FlowMonitor::FlowStatsContainer::const_iterator i = st.begin (); i != st.end (); ++i)
++    {
++      int k = DataFlowPath (cls->FindFlow (i->first), *g_ts.paths);
++      if (k >= 0 && k < static_cast<int> (g_ts.p.size ()))
++        {
++          tx[k] += i->second.txBytes;
++          rx[k] += i->second.rxBytes;
++        }
++    }
++  if (g_ts.sock)
++    {
++      std::vector<Ptr<MpQuicSubFlow> > &sf = (*g_ts.sock).*QuicPeek::Subflows ();
++      Ptr<QuicSocketTxBuffer> txb = (*g_ts.sock).*QuicPeek::TxBuffer ();
++      for (uint32_t k = 0; k < g_ts.p.size () && k < sf.size (); ++k)
++        {
++          TsPath &tp = g_ts.p[k];
++          Ptr<QuicSocketState> tcb = sf[k]->m_tcb;
++          if (!tp.rttHooked)
++            {
++              tcb->TraceConnectWithoutContext ("RTT", MakeBoundCallback (&TsRtt, k));
++              tp.rttHooked = true;
++            }
++          double cwnd = tcb->m_cWnd.Get ();
++          double inflight = txb->BytesInFlight (k);
++          double rtt = tcb->m_lastRtt.Get ().GetSeconds () * 1000.0;
++          double srttCode = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
++          bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();
++          g_ts.out << tApp << "," << k << "," << static_cast<int> (sf[k]->m_subflowState.Get ()) << ","
++                   << cwnd << "," << tcb->m_ssThresh.Get () << "," << inflight << "," << rtt << ","
++                   << srttCode << "," << tcb->m_rttVar.GetSeconds () * 1000.0 << ","
++                   << (tp.srtt < 0 ? 0 : tp.srtt) << "," << tp.rttvar << ","
++                   << static_cast<int> (tcb->m_congState.Get ()) << "," << tcb->m_tlpCount << ","
++                   << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
++                   << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
++                   << tp.dropData << "," << tp.dropAck << "\n";
++          if (!tp.ns.empty ())
++            {
++              tp.ns[TS_CWND]->Append (now, cwnd / 1000.0);
++              tp.ns[TS_INFLIGHT]->Append (now, inflight / 1000.0);
++              tp.ns[TS_RTT]->Append (now, rtt);
++              tp.ns[TS_SRTT_EWMA]->Append (now, tp.srtt < 0 ? 0 : tp.srtt);
++              tp.ns[TS_SRTT_CODE]->Append (now, srttCode);
++              tp.ns[TS_RETX]->Append (now, tp.retxBytes / 1000.0);
++              tp.ns[TS_DROP_DATA]->Append (now, tp.dropData);
++              tp.ns[TS_DROP_ACK]->Append (now, tp.dropAck);
++              tp.ns[TS_TLP]->Append (now, tcb->m_tlpCount);
++              tp.ns[TS_RTO]->Append (now, tcb->m_rtoCount);
++              tp.ns[TS_ALARM]->Append (now, alarm ? 1 : 0);
++            }
++          if (g_ts.anim && now >= 0)
++            {
++              uint32_t node = (*g_ts.paths)[k].neck.Get (0)->GetNode ()->GetId ();
++              const double v[] = {cwnd / 1000.0, inflight / 1000.0, rtt, tp.srtt < 0 ? 0 : tp.srtt,
++                                  tp.retxBytes / 1000.0, double (tcb->m_tlpCount), double (tcb->m_rtoCount)};
++              for (uint32_t c = 0; c < g_ts.animCounters.size (); ++c)
++                {
++                  g_ts.anim->UpdateNodeCounter (g_ts.animCounters[c], node, v[c]);
++                }
++            }
++        }
++    }
++  if (now + g_ts.interval <= g_ts.stop + 1e-9)
++    {
++      Simulator::Schedule (Seconds (g_ts.interval), &TsSample);
++    }
++}
++
+ int
+ main (int argc, char *argv[])
+@@ -707,4 +925,6 @@ main (int argc, char *argv[])
+   std::string netsimFile = "";    // empty = no NetSimulyzer output
+   double netsimInterval = 0.1;    // throughput graph interval (s)
++  bool tsLog = true;              // time-series tracking -> timeseries.csv
++  double tsInterval = 0.1;        // sampling interval (s)
+   bool animMeta = false;          // NetAnim packet metadata (headers as text)
+ 
+@@ -733,4 +953,6 @@ main (int argc, char *argv[])
+   cmd.AddValue ("animStart", "NetAnim start, app time (s)", animStart);
+   cmd.AddValue ("animStop", "NetAnim stop, app time (s)", animStop);
++  cmd.AddValue ("tsLog", "write timeseries.csv (per-path cwnd, in-flight, RTT, retx, drops, TLP/RTO, ...)", tsLog);
++  cmd.AddValue ("tsInterval", "timeseries.csv sampling interval (s)", tsInterval);
+   cmd.AddValue ("animMeta", "NetAnim: include packet headers (QUIC PathID, frame types); large file", animMeta);
+   cmd.AddValue ("netsim", "NetSimulyzer JSON file; empty = off", netsimFile);
+@@ -779,4 +1001,8 @@ main (int argc, char *argv[])
+       NS_FATAL_ERROR ("--animStart must be >= 0 and --animStop > --animStart");
+     }
++  if (tsLog && tsInterval <= 0)
++    {
++      NS_FATAL_ERROR ("--tsInterval must be > 0");
++    }
+   if (!netsimFile.empty () && netsimInterval <= 0)
+     {
+@@ -1050,4 +1276,81 @@ main (int argc, char *argv[])
+     }
+ 
++  // Time-series tracking (after NetAnim and NetSimulyzer setup, before Run).
++  if (tsLog)
++    {
++      const uint32_t n = paths.size ();
++      g_ts.on = true;
++      g_ts.interval = tsInterval;
++      g_ts.stop = stopTime;
++      g_ts.app = sourceApps.Get (0);
++      g_ts.fm = &flowmon;
++      g_ts.mon = monitor;
++      g_ts.paths = &paths;
++      g_ts.p.assign (n, TsPath ());
++      g_ts.out.open ((outPrefix + "/timeseries.csv").c_str ());
++      g_ts.out << std::setprecision (9);
++      g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
++                  "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
++                  "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts\n";
++      for (uint32_t k = 0; k < n; ++k)
++        {
++          paths[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
++          paths[k].neck.Get (0)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, false));
++        }
++      cli->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("SendOutgoing", MakeCallback (&TsClientTx));
++
++      if (nsOrch)
++        {
++          struct Coll
++          {
++            std::string name;
++            std::vector<int> series;
++          };
++          const Coll colls[] = {
++            {"Congestion window and in-flight (KB) per path", {TS_CWND, TS_INFLIGHT}},
++            {"RTT (ms) per path: last sample, EWMA, code SRTT", {TS_RTT, TS_SRTT_EWMA, TS_SRTT_CODE}},
++            {"Retransmitted KB (cumulative) and bottleneck drops (packets) per path",
++             {TS_RETX, TS_DROP_DATA, TS_DROP_ACK}},
++            {"TLP count, RTO count, loss-detection alarm running per path", {TS_TLP, TS_RTO, TS_ALARM}}};
++          const char *names[TS_N] = {"cwnd", "in-flight", "RTT sample", "SRTT (EWMA)", "SRTT (code)",
++                                     "retx KB", "drops data", "drops ACK", "TLP count", "RTO count",
++                                     "alarm running"};
++          const netsimulyzer::Color3Value pal[2][3] = {
++            {netsimulyzer::BLUE_VALUE, netsimulyzer::DARK_BLUE_VALUE, netsimulyzer::GREEN_VALUE},
++            {netsimulyzer::RED_VALUE, netsimulyzer::DARK_RED_VALUE, netsimulyzer::ORANGE_VALUE}};
++          for (uint32_t k = 0; k < n; ++k)
++            {
++              g_ts.p[k].ns.resize (TS_N);
++            }
++          for (const Coll &cdef : colls)
++            {
++              Ptr<netsimulyzer::SeriesCollection> coll = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
++              coll->SetAttribute ("Name", StringValue (cdef.name));
++              for (uint32_t k = 0; k < n; ++k)
++                {
++                  for (uint32_t j = 0; j < cdef.series.size (); ++j)
++                    {
++                      std::ostringstream nm;
++                      nm << "P" << k << " " << names[cdef.series[j]];
++                      Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, nm.str (), pal[k % 2][j % 3]);
++                      g_ts.p[k].ns[cdef.series[j]] = xs;
++                      coll->Add (xs);
++                    }
++                }
++            }
++        }
++      if (anim)
++        {
++          const char *cn[] = {"cwnd KB", "in-flight KB", "RTT sample ms", "SRTT EWMA ms", "retx KB (cum.)",
++                              "TLP count", "RTO count"};
++          for (const char *c : cn)
++            {
++              g_ts.animCounters.push_back (anim->AddNodeCounter (c, AnimationInterface::DOUBLE_COUNTER));
++            }
++          g_ts.anim = anim;
++        }
++      Simulator::Schedule (Seconds (commStart + tsInterval), &TsSample);
++    }
++
+   Simulator::Stop (Seconds (stopTime));
+   Simulator::Run ();
+@@ -1075,4 +1378,12 @@ main (int argc, char *argv[])
+   Simulator::Destroy ();
+   g_nsLog = 0;
++  if (g_ts.on)
++    {
++      g_ts.out.close ();
++      g_ts.sock = 0;
++      g_ts.app = 0;
++      g_ts.mon = 0;
++      g_ts.anim = 0;
++    }
+   g_nsLinks.clear ();
+   delete anim;
+```
