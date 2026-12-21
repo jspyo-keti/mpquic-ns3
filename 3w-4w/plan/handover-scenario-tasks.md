@@ -17,7 +17,7 @@
   - 손실: 데이터 방향만(위 항목). 원래 코드도 병목 서버 쪽 장치(`d1d8.Get(1)`, `d6d9.Get(1)`)에만 오류 모델을 건다.
   - 대역폭: 처음 설정은 병목 양쪽 장치(`p2p.Install` 때 같은 값), **이벤트 변경은 라우터 A쪽 장치(데이터 방향)만**. 원래 `ModifyLinkRate`(66~69줄)도 `ptp->Get(0)`만 바꾼다. ACK 방향은 처음 값 그대로다.
   - 지연: 채널 `Delay` 속성 → 양방향 같은 값(`point-to-point-channel.cc` 98~102, 방향과 무관하게 `txTime + m_delay`). 원래 코드와 같다.
-  - 지연 값은 `MilliSeconds (double)`로 넣는다. 원래 코드는 `Time::FromInteger (…, Time::MS)`(315·316줄)라 소수점 아래가 버려졌다(예: 10.8 ms → 10 ms). 지시서 값은 정수 ms라 결과 차이는 없다.
+  - 지연 값은 `Time::FromDouble (ms, Time::MS)` (이 ns-3의 `MilliSeconds`는 정수·int64x64 오버로드만 있어 double을 넘기면 정수로 잘림)로 넣는다. 원래 코드는 `Time::FromInteger (…, Time::MS)`(315·316줄)라 소수점 아래가 버려졌다(예: 10.8 ms → 10 ms). 지시서 값은 정수 ms라 결과 차이는 없다.
   - 지연을 바꿔도 이미 링크에 올라간 패킷은 이전 지연으로 도착한다(지연은 송신 순간 도착 이벤트로 예약됨). 열화 이벤트 해석 때 참고한다.
 - 링크 값은 지시서 값 그대로(설계 문서 3·4절). 0.1초 무작위 재설정 루프는 넣지 않는다. 경로 설정은 [a, b] 범위로 받되 프로파일 기본값은 a = b(고정).
 - 빌드: `cd /workspace/mpquic && ./waf build` (scratch만 바뀌므로 수 분 이내). 30초 넘는 sweep·장시간 실행은 사용자가 tmux에서 한다. 에이전트는 단일 확인 실행(1회 1분 이내)만 한다.
@@ -92,7 +92,7 @@
 **쓰는 것**: Task 1의 `PathLinks`, `PathSpec`
 **만드는 것**
 - `struct LinkState { double rateMbps; double delayMs; double loss; bool cut; };`
-- `void ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)` — 라우터 A쪽 장치(`neck.Get(0)`, 데이터 방향) `DataRate`, 채널 `Delay`(`MilliSeconds (double)`), 라우터 B쪽 장치(`neck.Get(1)`) 데이터 방향 오류 모델 손실률. `cut=true`면 라우터 A·B쪽 장치 모두 손실 1. `cut=false`로 돌아오면 라우터 A쪽 장치 손실 0, B쪽은 `loss`.
+- `void ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)` — 라우터 A쪽 장치(`neck.Get(0)`, 데이터 방향) `DataRate`, 채널 `Delay`(`Time::FromDouble (ms, Time::MS)` (이 ns-3의 `MilliSeconds`는 정수·int64x64 오버로드만 있어 double을 넘기면 정수로 잘림)), 라우터 B쪽 장치(`neck.Get(1)`) 데이터 방향 오류 모델 손실률. `cut=true`면 라우터 A·B쪽 장치 모두 손실 1. `cut=false`로 돌아오면 라우터 A쪽 장치 손실 0, B쪽은 `loss`.
 - 오류 모델: 경로마다 데이터 방향 `RateErrorModel` 1개와 단절용(A쪽 장치) 1개를 처음부터 만들어 두고, 이벤트 때는 `ErrorRate` 속성만 바꾼다(장치에 다시 붙이지 않음). 원래 코드는 오류 모델 하나(`em`)를 두 경로에 같이 걸어 손실률·난수 스트림을 공유했다. 프로파일은 경로마다 손실률이 달라 나눈다.
 - 단위는 패킷(`ERROR_UNIT_PACKET`). `RateErrorModel` 기본값은 바이트(`error-model.cc` 157~158)이고 1~2주차 `LossRate`(0.000008 = 1500 B 패킷 약 1.2%)도 바이트당 확률이었다. 지시서 값(0.05% 등)은 패킷 손실률이므로 패킷 단위로 둔다(바이트 단위로 0.0005면 패킷 손실 50% 초과). 두 차이 모두 `CHANGES.md`에 적는다.
 - 난수 스트림: 경로 k 데이터 방향 오류 모델의 `UniformRandomVariable`은 `SetStream (1000 + 10*k)`, 대역폭·지연 난수(a < b일 때만 씀)는 `1000 + 10*k + 1`, `+2`.
