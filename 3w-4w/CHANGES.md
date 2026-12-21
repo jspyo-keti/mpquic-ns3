@@ -1429,3 +1429,226 @@ index 34588e7..6b604d8 100644
                        g_ts.p[k].ns[cdef.series[j]] = xs;
                        coll->Add (xs);
 ```
+
+## 시계열 차트 변수별 분리와 반영 검토 (브랜치 feat/w3-ts-split)
+
+지시서 항목 "경로별 송·수신 바이트, SRTT, cwnd, in-flight, 손실·재전송 수, 서브플로우 상태(VALIDATING/ACTIVE/CLOSING/CLOSED)의 Trace/Callback" 반영 검토:
+
+| 항목 | `timeseries.csv` 열 | 이전 차트 | 지금 |
+|---|---|---|---|
+| 경로별 송신 바이트 | `tx_bytes` | CSV에만 있고 차트 없음 | 차트 추가 |
+| 경로별 수신 바이트 | `rx_bytes` | CSV에만 있음(별도 처리량 그래프는 router B 수신률) | 차트 추가 |
+| SRTT | `srtt_code_ms`, `srtt_ewma_ms` | RTT 표본과 한 그래프 | 각각 분리 |
+| cwnd | `cwnd_B` | in-flight와 한 그래프 | 분리 |
+| in-flight | `inflight_B` | cwnd와 한 그래프 | 분리 |
+| 손실 수 | `drop_data_pkts`, `drop_ack_pkts` (병목 드롭), 새 열 `lost_marked_B` | 드롭만, 재전송과 한 그래프 | 드롭 2개 분리, 송신 쪽 손실 판정 바이트 추가 |
+| 재전송 수 | `retx_bytes`, `retx_frames` | 바이트만 | 바이트·프레임 각각 |
+| 서브플로우 상태 | `subflow_state` | CSV에만 있음 | 차트 추가 |
+
+- `lost_marked_B`는 송신 버퍼가 손실로 표시했지만 아직 정리되지 않은 바이트(`QuicSocketTxBuffer::GetLost(k)`, 읽기만 함)의 순간값이다. 손실 판정 직후 바로 재전송되므로 0이 아닌 순간이 드물다(ho_fade 1행). 손실 판정 누적 횟수를 주는 Trace는 src에 없어서, 누적은 `retx_frames`(판정 뒤 재전송)와 병목 드롭으로 본다.
+- 서브플로우 상태: src에서 상태를 바꾸는 곳은 Validating·Active뿐이다(`mp-quic-path-manager.cc` 84·109·131행, `quic-socket-base.cc` 3303·3331행). Closing·Closed로 가는 코드가 없어 단절 중에도 Active로 남는다.
+- NetSimulyzer: 변수마다 그래프 하나(16개), 그래프 안에 P0(파랑 채운 원)·P1(빨강 사각). NetAnim 노드 카운터도 16개 전부.
+- `plot_timeseries.py`: 변수마다 PNG 하나(`<실행 폴더>/timeseries/NN_<변수>.png`, 16장)와 전체를 한 장에 모은 `timeseries.png`. P0 실선·P1 점선, 선 두께 2.6.
+- 결과 같음 확인: ho_blackout 5 MB(`--netsim --anim` 켬), ho_fade 기본 인자 fct 13.6299541, rx 트레이스 동일. 단위 시험 18개 통과.
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab.cc b/scratch/mpquic-sched-lab.cc
+index 6b604d8..9861ce7 100644
+--- a/scratch/mpquic-sched-lab.cc
++++ b/scratch/mpquic-sched-lab.cc
+@@ -739,9 +739,33 @@ struct TsState
+ static TsState g_ts;
+ 
++// One chart (NetSimulyzer collection / NetAnim counter) per variable, P0 and P1 in each.
+ enum TsSeries
+ {
+-  TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_EWMA, TS_SRTT_CODE, TS_RETX, TS_DROP_DATA, TS_DROP_ACK,
+-  TS_TLP, TS_RTO, TS_ALARM, TS_N
++  TS_TX, TS_RX, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA, TS_RETX_B, TS_RETX_N,
++  TS_LOST_MARKED, TS_DROP_DATA, TS_DROP_ACK, TS_TLP, TS_RTO, TS_ALARM, TS_STATE, TS_N
+ };
++struct TsVarDef
++{
++  const char *title;   // chart title
++  const char *shortName;
++  bool step;           // counters and states are drawn as steps
++};
++static const TsVarDef g_tsVar[TS_N] = {
++  {"Sent bytes per path, data direction (MB, cumulative)", "tx MB", false},
++  {"Received bytes per path, data direction (MB, cumulative)", "rx MB", false},
++  {"Congestion window per path (KB)", "cwnd KB", false},
++  {"Bytes in flight per path (KB)", "in-flight KB", false},
++  {"RTT sample per path (ms)", "RTT sample ms", false},
++  {"SRTT used by the code per path (ms, integer-division bug)", "SRTT code ms", false},
++  {"SRTT recomputed as EWMA of RTT samples per path (ms)", "SRTT EWMA ms", false},
++  {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
++  {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
++  {"Bytes marked lost by the sender, not yet acked per path (KB)", "lost marked KB", true},
++  {"Bottleneck drops, data direction, per path (packets, cumulative)", "drops data", true},
++  {"Bottleneck drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
++  {"TLP count per path", "TLP count", true},
++  {"RTO count per path", "RTO count", true},
++  {"Loss-detection alarm running per path (1 = running)", "alarm running", true},
++  {"Subflow state per path (0 Validating, 1 Active, 2 Closing, 3 Closed)", "subflow state", true}};
+ 
+ static void
+@@ -864,4 +888,6 @@ TsSample ()
+           double srttCode = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
+           bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();
++          double lostMarked = txb->GetLost (k);   // read-only loop over the sent list
++          int state = static_cast<int> (sf[k]->m_subflowState.Get ());
+           g_ts.out << tApp << "," << k << "," << static_cast<int> (sf[k]->m_subflowState.Get ()) << ","
+                    << cwnd << "," << tcb->m_ssThresh.Get () << "," << inflight << "," << rtt << ","
+@@ -871,27 +897,35 @@ TsSample ()
+                    << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
+                    << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
+-                   << tp.dropData << "," << tp.dropAck << "\n";
++                   << tp.dropData << "," << tp.dropAck << "," << lostMarked << "\n";
++          double v[TS_N];
++          v[TS_TX] = tx[k] / 1e6;
++          v[TS_RX] = rx[k] / 1e6;
++          v[TS_CWND] = cwnd / 1000.0;
++          v[TS_INFLIGHT] = inflight / 1000.0;
++          v[TS_RTT] = rtt;
++          v[TS_SRTT_CODE] = srttCode;
++          v[TS_SRTT_EWMA] = tp.srtt < 0 ? 0 : tp.srtt;
++          v[TS_RETX_B] = tp.retxBytes / 1000.0;
++          v[TS_RETX_N] = tp.retxFrames;
++          v[TS_LOST_MARKED] = lostMarked / 1000.0;
++          v[TS_DROP_DATA] = tp.dropData;
++          v[TS_DROP_ACK] = tp.dropAck;
++          v[TS_TLP] = tcb->m_tlpCount;
++          v[TS_RTO] = tcb->m_rtoCount;
++          v[TS_ALARM] = alarm ? 1 : 0;
++          v[TS_STATE] = state;
+           if (!tp.ns.empty ())
+             {
+-              tp.ns[TS_CWND]->Append (now, cwnd / 1000.0);
+-              tp.ns[TS_INFLIGHT]->Append (now, inflight / 1000.0);
+-              tp.ns[TS_RTT]->Append (now, rtt);
+-              tp.ns[TS_SRTT_EWMA]->Append (now, tp.srtt < 0 ? 0 : tp.srtt);
+-              tp.ns[TS_SRTT_CODE]->Append (now, srttCode);
+-              tp.ns[TS_RETX]->Append (now, tp.retxBytes / 1000.0);
+-              tp.ns[TS_DROP_DATA]->Append (now, tp.dropData);
+-              tp.ns[TS_DROP_ACK]->Append (now, tp.dropAck);
+-              tp.ns[TS_TLP]->Append (now, tcb->m_tlpCount);
+-              tp.ns[TS_RTO]->Append (now, tcb->m_rtoCount);
+-              tp.ns[TS_ALARM]->Append (now, alarm ? 1 : 0);
++              for (uint32_t j = 0; j < TS_N; ++j)
++                {
++                  tp.ns[j]->Append (now, v[j]);
++                }
+             }
+-          if (g_ts.anim && now >= 0)
++          if (g_ts.anim)
+             {
+               uint32_t node = (*g_ts.paths)[k].neck.Get (0)->GetNode ()->GetId ();
+-              const double v[] = {cwnd / 1000.0, inflight / 1000.0, rtt, tp.srtt < 0 ? 0 : tp.srtt,
+-                                  tp.retxBytes / 1000.0, double (tcb->m_tlpCount), double (tcb->m_rtoCount)};
+-              for (uint32_t c = 0; c < g_ts.animCounters.size (); ++c)
++              for (uint32_t j = 0; j < g_ts.animCounters.size (); ++j)
+                 {
+-                  g_ts.anim->UpdateNodeCounter (g_ts.animCounters[c], node, v[c]);
++                  g_ts.anim->UpdateNodeCounter (g_ts.animCounters[j], node, v[j]);
+                 }
+             }
+@@ -1292,5 +1326,5 @@ main (int argc, char *argv[])
+       g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
+                   "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
+-                  "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts\n";
++                  "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,lost_marked_B\n";
+       for (uint32_t k = 0; k < n; ++k)
+         {
+@@ -1302,54 +1336,36 @@ main (int argc, char *argv[])
+       if (nsOrch)
+         {
+-          struct Coll
+-          {
+-            std::string name;
+-            std::vector<int> series;
+-          };
+-          const Coll colls[] = {
+-            {"Congestion window and in-flight (KB) per path", {TS_CWND, TS_INFLIGHT}},
+-            {"RTT (ms) per path: last sample, EWMA, code SRTT", {TS_RTT, TS_SRTT_EWMA, TS_SRTT_CODE}},
+-            {"Retransmitted KB (cumulative) and bottleneck drops (packets) per path",
+-             {TS_RETX, TS_DROP_DATA, TS_DROP_ACK}},
+-            {"TLP count, RTO count, loss-detection alarm running per path", {TS_TLP, TS_RTO, TS_ALARM}}};
+-          const char *names[TS_N] = {"cwnd", "in-flight", "RTT sample", "SRTT (EWMA)", "SRTT (code)",
+-                                     "retx KB", "drops data", "drops ACK", "TLP count", "RTO count",
+-                                     "alarm running"};
+-          const netsimulyzer::Color3Value pal[2][3] = {
+-            {netsimulyzer::BLUE_VALUE, netsimulyzer::DARK_BLUE_VALUE, netsimulyzer::GREEN_VALUE},
+-            {netsimulyzer::RED_VALUE, netsimulyzer::DARK_RED_VALUE, netsimulyzer::ORANGE_VALUE}};
+-          const netsimulyzer::XYSeries::PointMode mark[2][3] = {
+-            {netsimulyzer::XYSeries::Disk, netsimulyzer::XYSeries::CrossSquare, netsimulyzer::XYSeries::Star},
+-            {netsimulyzer::XYSeries::Circle, netsimulyzer::XYSeries::Square, netsimulyzer::XYSeries::Triangle}};
+-          const bool step[TS_N] = {false, false, false, false, false, true, true, true, true, true, true};
++          // One graph per variable; P0 and P1 differ by color and point shape (the viewer
++          // draws every line thin and solid, without width or dash options).
++          const netsimulyzer::Color3Value pal[4] = {netsimulyzer::BLUE_VALUE, netsimulyzer::RED_VALUE,
++                                                    netsimulyzer::GREEN_VALUE, netsimulyzer::ORANGE_VALUE};
++          const netsimulyzer::XYSeries::PointMode mark[4] = {
++            netsimulyzer::XYSeries::Disk, netsimulyzer::XYSeries::Square, netsimulyzer::XYSeries::Triangle,
++            netsimulyzer::XYSeries::Diamond};
+           for (uint32_t k = 0; k < n; ++k)
+             {
+               g_ts.p[k].ns.resize (TS_N);
+             }
+-          for (const Coll &cdef : colls)
++          for (uint32_t j = 0; j < TS_N; ++j)
+             {
+               Ptr<netsimulyzer::SeriesCollection> coll = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+-              coll->SetAttribute ("Name", StringValue (cdef.name));
++              coll->SetAttribute ("Name", StringValue (g_tsVar[j].title));
+               for (uint32_t k = 0; k < n; ++k)
+                 {
+-                  for (uint32_t j = 0; j < cdef.series.size (); ++j)
++                  std::ostringstream nm;
++                  nm << "P" << k << " " << g_tsVar[j].shortName;
++                  Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, nm.str (), pal[k % 4]);
++                  xs->SetAttribute ("PointMode", EnumValue (mark[k % 4]));
++                  xs->SetAttribute ("PointColor",
++                                    netsimulyzer::OptionalValue<netsimulyzer::Color3> (pal[k % 4].Get ()));
++                  if (g_tsVar[j].step)
+                     {
+-                      std::ostringstream nm;
+-                      nm << "P" << k << " " << names[cdef.series[j]];
+-                      Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, nm.str (), pal[k % 2][j % 3]);
+-                      // The viewer draws every series as a thin solid line (no width or dash
+-                      // option), so series are told apart by point markers: shape per variable,
+-                      // filled/solid shape for P0 and outline shape for P1. Counters are drawn
+-                      // as steps.
+-                      xs->SetAttribute ("PointMode", EnumValue (mark[k % 2][j % 3]));
+-                      xs->SetAttribute ("PointColor", netsimulyzer::OptionalValue<netsimulyzer::Color3> (
+-                                                        pal[k % 2][j % 3].Get ()));
+-                      if (step[cdef.series[j]])
+-                        {
+-                          xs->SetAttribute ("Connection", EnumValue (netsimulyzer::XYSeries::StepFloor));
+-                        }
+-                      g_ts.p[k].ns[cdef.series[j]] = xs;
+-                      coll->Add (xs);
++                      xs->SetAttribute ("Connection", EnumValue (netsimulyzer::XYSeries::StepFloor));
+                     }
++                  PointerValue y;
++                  xs->GetAttribute ("YAxis", y);
++                  y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue (g_tsVar[j].shortName));
++                  g_ts.p[k].ns[j] = xs;
++                  coll->Add (xs);
+                 }
+             }
+@@ -1357,9 +1373,8 @@ main (int argc, char *argv[])
+       if (anim)
+         {
+-          const char *cn[] = {"cwnd KB", "in-flight KB", "RTT sample ms", "SRTT EWMA ms", "retx KB (cum.)",
+-                              "TLP count", "RTO count"};
+-          for (const char *c : cn)
++          for (uint32_t j = 0; j < TS_N; ++j)
+             {
+-              g_ts.animCounters.push_back (anim->AddNodeCounter (c, AnimationInterface::DOUBLE_COUNTER));
++              g_ts.animCounters.push_back (
++                anim->AddNodeCounter (g_tsVar[j].shortName, AnimationInterface::DOUBLE_COUNTER));
+             }
+           g_ts.anim = anim;
+```
