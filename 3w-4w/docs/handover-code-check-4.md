@@ -26,6 +26,26 @@
 
 > 구현(2026-12-21): `scratch/mpquic-sched-lab.cc`가 이 표의 변수를 `timeseries.csv`로 기록한다. src는 바꾸지 않고 읽기만 한다. SRTT는 코드 값과 RTT 표본 EWMA를 함께, 송신 바이트는 FlowMonitor, 재전송은 송신 쪽 STREAM 오프셋, 손실은 병목 드롭 수로 대신했다. 스케줄러 판단은 아직 기록하지 않는다. 자세한 열은 `../CHANGES.md` "시계열 추적".
 
+## 지시서 항목별 접근 가능 여부와 추적 방법 (2026-12-21, 기본 지원)
+
+실험 프로그램 `scratch/mpquic-sched-lab/`은 아래 항목을 기본으로 추적한다(`timeseries.csv`, 0.1 s, `--tsLog=0`이면 끔). src는 바꾸지 않았고 읽기만 한다.
+
+| 지시서 항목 | src의 Trace/Callback | 접근 가능 여부 | 실험 프로그램의 추적 방법 | `timeseries.csv` 열 |
+|---|---|---|---|---|
+| 경로별 송신 바이트 | 없음(누적 변수 없음) | Trace 불가, 우회 가능 | FlowMonitor 데이터 방향 flow의 txBytes(IP 바이트) | `tx_bytes` |
+| 경로별 수신 바이트 | 없음 | Trace 불가, 우회 가능 | FlowMonitor rxBytes | `rx_bytes` |
+| SRTT | 없음(`m_smoothedRtt`는 일반 멤버, 값도 정수 나눗셈 버그) | Trace 불가, 직접 읽기 가능 | `m_tcb->m_smoothedRtt` 직접 읽기 + `TcpSocketState` `RTT` Trace로 EWMA 재계산 | `srtt_code_ms`, `srtt_ewma_ms`, `rtt_last_ms` |
+| cwnd | `TcpSocketState` `CongestionWindow`(경로별 `m_tcb`) | 가능 | `m_tcb->m_cWnd` 주기적으로 읽기(같은 값) | `cwnd_B` |
+| in-flight | `TcpSocketState` `BytesInFlight`(호출될 때만 갱신) | 부분 | 송신 버퍼 `BytesInFlight(k)` 직접 계산(서브플로우가 Active일 때만, 그 전에는 경로 목록이 없음) | `inflight_B` |
+| 손실 수 | 없음 | Trace 불가, 우회 가능 | 병목 장치 `PhyRxDrop` Trace(실제 버려진 패킷, 방향별) + 송신 버퍼 `GetLost(k)`(손실 표시 바이트 순간값) | `drop_data_pkts`, `drop_ack_pkts`, `lost_marked_B` |
+| 재전송 수 | 없음 | Trace 불가, 우회 가능 | 클라이언트 IPv4 `SendOutgoing` Trace에서 STREAM 오프셋이 이미 보낸 범위 안이면 재전송으로 셈 | `retx_bytes`, `retx_frames` |
+| 서브플로우 상태 | 없음(`m_subflowState`는 `TracedValue`지만 TypeId에 등록 안 됨) | Trace 불가, 직접 읽기 가능 | `m_subflowState` 직접 읽기. src가 Validating·Active만 쓰고 Closing·Closed로 바꾸는 코드가 없음 | `subflow_state` |
+| (참고) TLP·RTO·손실 타이머 | 없음 | 직접 읽기 가능 | `m_tlpCount`, `m_rtoCount`, `m_lossDetectionAlarm.IsRunning()`, `m_alarmType` | `tlp_count`, `rto_count`, `alarm_running`, `alarm_type` |
+
+- `m_subflows`, `m_txBuffer`는 `QuicSocketBase`의 protected 멤버라 멤버 포인터(`QuicPeek`)로 읽는다.
+- `QuicSocketBase::BytesInFlight()`는 `m_tcb->m_bytesInFlight`에 값을 써 넣고 Peekaboo가 그 값을 읽으므로 부르지 않는다.
+- 그림: `--netsim`이면 NetSimulyzer 그래프, `--anim`이면 NetAnim 노드 카운터, `3w-4w/plot_timeseries.py`로 PNG(변수마다 한 장).
+
 ## 1. 경로별 혼잡 제어 상태 (`m_tcb`)
 
 경로마다 `QuicSocketState`가 하나씩 있고, ns-3 `TcpSocketState`를 상속한다.

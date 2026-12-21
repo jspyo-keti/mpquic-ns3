@@ -2,7 +2,7 @@
 """run_sweep.py - run handover scenario x scheduler x seed sweeps of mpquic-sched-lab, one CSV row per run.
 
 Week 3-4 copy of 1w-2w/run_sweep.py (1w-2w/ is unchanged). Runs inside the mpquic-ns3 container
-(fork layout: <repo>/3w-4w). Each run executes build/scratch/mpquic-sched-lab directly (no ./waf) in its
+(fork layout: <repo>/3w-4w). Each run executes build/scratch/mpquic-sched-lab/mpquic-sched-lab directly (no ./waf) in its
 own temp directory, because the program writes fixed-name files (summary.csv, events.csv, timeseries.csv,
 scheduler<N>-rx.txt, scheduler<N>-paths.txt) into the current directory.
 
@@ -235,10 +235,17 @@ def row_status(returncode, timed_out, summary):
     return "failed"
 
 
+def program_path(prog):
+    """build/scratch/<prog>/<prog> for a multi-file scratch program (waf builds scratch/<dir>/ that way),
+    else build/scratch/<prog> for a single-file one."""
+    sub = REPO / "build" / "scratch" / prog / prog
+    return sub if sub.exists() else REPO / "build" / "scratch" / prog
+
+
 def run_one(job, keep_raw, raw_root, timeout):
     scen_name, scen, sched, sid, seed = job["scenario"], job["scen"], job["scheduler"], job["sid"], job["seed"]
     prog = scen.get("program", DEFAULT_PROGRAM)
-    exe = REPO / "build" / "scratch" / prog
+    exe = program_path(prog)
     args = [str(exe)] + build_args(scen, sid, seed)
     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
            "cmd": " ".join([prog] + args[1:])}
@@ -430,7 +437,7 @@ def main():
         check_resume_overrides(json.loads(meta_path.read_text()), overrides)
 
     for n in names:
-        exe = REPO / "build" / "scratch" / scen_all[n].get("program", DEFAULT_PROGRAM)
+        exe = program_path(scen_all[n].get("program", DEFAULT_PROGRAM))
         if not exe.exists() and not a.dry_run:
             raise SystemExit(f"missing {exe} - build it first (cd {REPO} && ./waf build)")
 

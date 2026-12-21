@@ -1652,3 +1652,143 @@ index 6b604d8..9861ce7 100644
              }
            g_ts.anim = anim;
 ```
+
+## 실험 프로그램 파일 분리, P0 위·P1 아래 배치, ho_mbb_emul 충돌 수정 (브랜치 feat/w3-lab-split)
+
+### 파일 분리
+
+`scratch/mpquic-sched-lab.cc`(1,460줄)를 폴더 `scratch/mpquic-sched-lab/`로 나눴다. waf는 scratch 아래 폴더의 `.cc`를 모두 묶어 프로그램 하나로 빌드하므로, 실행 파일은 `build/scratch/mpquic-sched-lab/mpquic-sched-lab`이 된다. 함수 본문은 옮기기만 했다(아래 "동작 변경" 3가지 제외).
+
+| 파일 | 내용 | 옛 파일 줄 |
+|---|---|---|
+| `lab-common.h` | 공통 include | 34~57 |
+| `topology.h/.cc` | `PathSpec`, `PathLinks`, `MakeProfile`, `BuildTopology`, `CheckInterfaceOrder`, `DataFlowPath` | 61~183, 648~667 |
+| `link-state.h/.cc` | `LinkState`, 오류 모델, `ApplyLinkState`, `ScheduleLinkState`, `events.csv` | 186~304, 501~511 |
+| `scenarios.h/.cc` | `FadeStage`, `MbbP1Weak`, `ScheduleScenario` | 513~626 |
+| `timeseries.h/.cc` | 시계열 추적 전체, `TimeseriesSetup`/`TimeseriesClose` | 691~938, 1312~1383 |
+| `visual.h/.cc` | NetSimulyzer(링크, 송신 원, ACK 보기, 처리량), NetAnim, 배치 `SetLayout` | 306~499, 1106~1115, 1155~1310 |
+| `mpquic-sched-lab.cc` | 인자, 설정 순서, 실행 상태(`SinkRx`, `ThroughputMonitor`), `summary.csv` | 나머지 |
+
+- `ApplyLinkState`가 NetSimulyzer 전역 변수를 직접 건드리던 부분은 `VisualLinkState(k, cut, 로그 한 줄)` 호출로 바꿨다(같은 동작).
+- 다른 파일에서 쓰는 함수·변수만 `static`을 뗐다(`DataFlowPath`, `InstallErrorModels`, `InitialLinkState`, `MbbP1Weak`, `NsMakeSeries`, `g_commStart`, `g_events`, `g_normal`, `g_maxSimTime`).
+- `run_sweep.py`: 실행 파일 경로를 `program_path()`로 찾는다(`build/scratch/<이름>/<이름>`이 있으면 그것, 없으면 `build/scratch/<이름>`).
+- 빌드 주의: 옛 실행 파일 `build/scratch/mpquic-sched-lab`가 남아 있으면 waf가 같은 이름의 폴더를 못 만들어 실패한다("Could not create the directory"). 한 번 지우고 빌드한다.
+
+### 동작 변경 1: P0 위, P1 아래 (NetAnim·NetSimulyzer 같게)
+
+NetAnim은 y가 아래로, NetSimulyzer는 위로 커져서 같은 좌표가 두 도구에서 위아래가 뒤집혀 보였다. 도구마다 y를 뒤집은 배치를 준다. NetAnim은 writer를 만들 때, NetSimulyzer는 시뮬레이션 시작 때 위치를 읽으므로, NetAnim 배치 → NetAnim writer 생성 → NetSimulyzer 배치 순서로 둔다. NetAnim 위치 폴링은 꺼서(위치는 고정) 바꾼 배치가 NetAnim 파일에 들어가지 않게 했다. 클라이언트·서버는 두 경로의 가운데(y 35)로 옮겼다.
+
+```diff
+-  // Fixed positions for NetAnim and NetSimulyzer (constant-position mobility, no randomness).
+-  if (!animFile.empty () || !netsimFile.empty ())
+-    {
+-      AnimationInterface::SetConstantPosition (cli, 0, 50);
+-      AnimationInterface::SetConstantPosition (srv, 100, 50);
+-      for (uint32_t k = 0; k < paths.size (); ++k)
+-        {
+-          AnimationInterface::SetConstantPosition (paths[k].neck.Get (0)->GetNode (), 30, 20 + 30 * k);
+-          AnimationInterface::SetConstantPosition (paths[k].neck.Get (1)->GetNode (), 70, 20 + 30 * k);
+-        }
+-    }
++  if (!animFile.empty () || !netsimFile.empty ())
++    {
++      SetLayout (cli, srv, paths, LAYOUT_NETANIM);
++    }
+   ... NetsimSetup (...)
++  anim = NetAnimSetup (...);
++  anim->SetMobilityPollInterval (Seconds (stopTime + 1));
++  if (nsOrch)
++    {
++      SetLayout (cli, srv, paths, LAYOUT_NETSIM);
++    }
+```
+
+```cpp
+// visual.cc
+void
+SetLayout (Ptr<Node> cli, Ptr<Node> srv, const std::vector<PathLinks> &paths, LayoutFor tool)
+{
+  const double top = 20;
+  const double bottom = 20 + 30.0 * (paths.size () - 1);
+  const double mid = (top + bottom) / 2;
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      double y = top + 30.0 * k;
+      if (tool == LAYOUT_NETSIM)
+        {
+          y = top + bottom - y;
+        }
+      AnimationInterface::SetConstantPosition (paths[k].neck.Get (0)->GetNode (), 30, y);
+      AnimationInterface::SetConstantPosition (paths[k].neck.Get (1)->GetNode (), 70, y);
+    }
+  AnimationInterface::SetConstantPosition (cli, 0, mid);
+  AnimationInterface::SetConstantPosition (srv, 100, mid);
+}
+```
+
+결과(2경로): NetAnim P0 y 20·P1 y 50, NetSimulyzer P0 y 50·P1 y 20, 클라이언트·서버 y 35. 두 도구 모두 P0가 위다.
+
+### 동작 변경 2: 시계열 추적이 ho_mbb_emul에서 충돌하던 문제 (PR #8부터)
+
+파일을 나눈 뒤 시나리오 5개를 옛·새 실행 파일로 비교하다 찾았다. `ho_mbb_emul`은 PR #8(시계열 추적, 기본 켬) 이후 옛 실행 파일도 시작 직후 Segmentation fault(139)로 끝났다. 송신 버퍼의 경로별 목록은 서브플로우가 Active가 될 때 생기는데(`QuicSocketTxBuffer::AddSentList`, `quic-socket-base.cc` 3305·3332행), ho_mbb_emul은 P1이 1 Mbps/100 ms로 늦게 검증돼 그 전에 `BytesInFlight(1)`을 읽어 범위를 벗어났다(gdb: `quic-socket-tx-buffer.cc:704`, `TsSample`). Active일 때만 읽고 그 전에는 0을 쓴다.
+
+```diff
+-          double inflight = txb->BytesInFlight (k);
++          bool hasSentList = sf[k]->m_subflowState.Get () == MpQuicSubFlow::Active;
++          double inflight = hasSentList ? txb->BytesInFlight (k) : 0;
+ ...
+-          double lostMarked = txb->GetLost (k);
++          double lostMarked = hasSentList ? txb->GetLost (k) : 0;
+```
+
+### 동작 변경 3: run_sweep 실행 파일 경로
+
+```diff
+diff --git a/3w-4w/run_sweep.py b/3w-4w/run_sweep.py
+index b1d6d4f..c5a75b2 100644
+--- a/3w-4w/run_sweep.py
++++ b/3w-4w/run_sweep.py
+@@ -2,7 +2,7 @@
+ """run_sweep.py - run handover scenario x scheduler x seed sweeps of mpquic-sched-lab, one CSV row per run.
+ 
+ Week 3-4 copy of 1w-2w/run_sweep.py (1w-2w/ is unchanged). Runs inside the mpquic-ns3 container
+-(fork layout: <repo>/3w-4w). Each run executes build/scratch/mpquic-sched-lab directly (no ./waf) in its
++(fork layout: <repo>/3w-4w). Each run executes build/scratch/mpquic-sched-lab/mpquic-sched-lab directly (no ./waf) in its
+ own temp directory, because the program writes fixed-name files (summary.csv, events.csv, timeseries.csv,
+ scheduler<N>-rx.txt, scheduler<N>-paths.txt) into the current directory.
+ 
+@@ -235,10 +235,17 @@ def row_status(returncode, timed_out, summary):
+     return "failed"
+ 
+ 
++def program_path(prog):
++    """build/scratch/<prog>/<prog> for a multi-file scratch program (waf builds scratch/<dir>/ that way),
++    else build/scratch/<prog> for a single-file one."""
++    sub = REPO / "build" / "scratch" / prog / prog
++    return sub if sub.exists() else REPO / "build" / "scratch" / prog
++
++
+ def run_one(job, keep_raw, raw_root, timeout):
+     scen_name, scen, sched, sid, seed = job["scenario"], job["scen"], job["scheduler"], job["sid"], job["seed"]
+     prog = scen.get("program", DEFAULT_PROGRAM)
+-    exe = REPO / "build" / "scratch" / prog
++    exe = program_path(prog)
+     args = [str(exe)] + build_args(scen, sid, seed)
+     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
+            "cmd": " ".join([prog] + args[1:])}
+@@ -430,7 +437,7 @@ def main():
+         check_resume_overrides(json.loads(meta_path.read_text()), overrides)
+ 
+     for n in names:
+-        exe = REPO / "build" / "scratch" / scen_all[n].get("program", DEFAULT_PROGRAM)
++        exe = program_path(scen_all[n].get("program", DEFAULT_PROGRAM))
+         if not exe.exists() and not a.dry_run:
+             raise SystemExit(f"missing {exe} - build it first (cd {REPO} && ./waf build)")
+ 
+```
+
+### 확인
+
+- 옛 실행 파일(분리 전)과 새 실행 파일 비교, drone·MinRTT·seed 2·4 MB·maxSimTime 12: none, ho_fade, ho_blackout, ho_long은 `summary.csv`(sim_wall_s 제외), `events.csv`, `scheduler1-rx.txt`, `scheduler1-paths.txt`, `timeseries.csv` 모두 같음. ho_mbb_emul은 옛 파일을 `--tsLog=0`으로 돌려 비교해 `timeseries.csv` 외 모두 같음(새 파일은 충돌 없이 끝남).
+- ho_fade 기본 인자 fct 13.6299541, rx 트레이스 같음. NetAnim 파일에 위치 갱신(`<nu p="p"`) 0개.
+- 단위 시험 18개 통과.

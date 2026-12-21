@@ -16,7 +16,7 @@
 | `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
-| `../scratch/mpquic-sched-lab.cc` | 새 실험 프로그램(프로파일·시나리오 CLI, `summary.csv`·`events.csv`). 변경 내용은 `CHANGES.md` |
+| `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
@@ -37,9 +37,9 @@ cd /workspace/mpquic && ./waf build      # scratch만 바뀌었으면 수 분 �
 ### 1회 실행 예
 
 ```bash
-# 프로그램 직접 실행 (결과: --outPrefix 폴더의 summary.csv, events.csv, scheduler1-rx.txt, scheduler1-paths.txt)
+# 프로그램 직접 실행 (결과: --outPrefix 폴더의 summary.csv, events.csv, timeseries.csv, scheduler1-rx.txt, scheduler1-paths.txt)
 cd /workspace/mpquic
-LD_LIBRARY_PATH=build/lib build/scratch/mpquic-sched-lab --profile=wifi5g --scenario=ho_fade \
+LD_LIBRARY_PATH=build/lib build/scratch/mpquic-sched-lab/mpquic-sched-lab --profile=wifi5g --scenario=ho_fade \
   --SchedulerType=1 --Seed=1 --outPrefix=/tmp/one
 
 # run_sweep.py로 1회 (scenarios.json 값 그대로, 결과: /tmp/one-sweep/runs.csv)
