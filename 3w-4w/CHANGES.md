@@ -220,3 +220,13 @@ wifi5g, `--SchedulerType=1 --Seed=1`. 한 번씩만 돌린 값이라 기준선�
 
 - `--scenario=ho_blackout --dataSize=5000000 --maxSimTime=10 --anim=anim.xml --animStart=1.5 --animStop=4.5`: `anim.xml` 923,827 B. 같은 실행을 `--anim` 없이 돌린 결과와 `summary.csv`(`sim_wall_s` 제외)·`events.csv`·`scheduler1-rx.txt`가 같았다.
 - 4-4(사용자 NetAnim 확인)는 통제자 결정(C4)으로 XML 검사로 대신했다: `<node>` 6개(2+2N, N=2), 위치·설명 모두 위 값과 일치, 패킷 기록 시각 2.500~5.496 s(시뮬레이션 시각 = 앱 1.5~4.5 s 창). NetAnim으로 여는 확인은 PR 때 사용자가 한다.
+
+## Task 6: 실행 시간 측정과 README 실행 방법
+
+코드 변경 없음(`scratch/mpquic-sched-lab.cc`, `run_sweep.py`, `scenarios.json` 그대로, 커밋 `2e7da9a` 빌드).
+
+- 측정: `python3 run_sweep.py --group w3-check --schedulers MinRTT --seeds 1 --jobs 1 --out /tmp/w3-timing`. 8회 모두 정상 종료(ok 4, incomplete 4), 합계 517 s, 평균 64.65 s/회(22.58~90.63 s). 표는 `README.md` "실행 시간 측정".
+- `README.md`
+  - 문서 표에 `docs/handover-code-check-bug.md`, `plan/handover-scenario-design.md`, `plan/handover-scenario-tasks.md`, `../scratch/mpquic-sched-lab.cc`, `run_sweep.py`·`scenarios.json`, `CHANGES.md` 행 추가.
+  - 새 절 "핸드오버 시나리오 실행 (3주차)": 빌드, 1회 실행 예, tmux 5-seed 명령(세션 `w3check`), 결과 폴더(`3w-4w/results/<YYYYMMDD>_<tag>/`), 알려진 제약(단절 시나리오 `completed=0`, bug 6번), 미정 사항(seed `SetSeed` 유지 / `RngRun` 방식은 4주차 30-seed 전에 결정), 측정표, `w3-check`·`w3-sens`·`w4-main`·`w4-long` 예상 소요 시간과 가정.
+- 예상(16개 병렬, 이상적 / 물리 8코어 기준 ×2): `w3-check` 19 / 38 분, `w3-sens` 8 / 17 분, `w4-main` 2.2 / 4.3 h, `w4-long` 1.5 / 3.1 h(`ho_fade` × 3 추정).

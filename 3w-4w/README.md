@@ -12,5 +12,102 @@
 | `docs/handover-code-check-2.md` | ② 타임아웃 재전송 경로: 손실 경로로만 재전송, TLP·RTO, 타이머 계산 오류(XOR 백오프 등) |
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
+| `docs/handover-code-check-bug.md` | 사전 점검에서 찾은 코드 이상 1~9번(재현 조건, 영향, 세미나 수정안) |
+| `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
+| `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
+| `../scratch/mpquic-sched-lab.cc` | 새 실험 프로그램(프로파일·시나리오 CLI, `summary.csv`·`events.csv`). 변경 내용은 `CHANGES.md` |
+| `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
+| `CHANGES.md` | 3w-4w 코드 변경 기록(Task 1~6) |
 
 1~4번 문서는 결론 → 실제 코드(파일·줄 번호와 인용) → 동작 설명 → 세미나 안건 순서다. 줄 번호는 커밋 `72f820d` 기준.
+
+## 핸드오버 시나리오 실행 (3주차)
+
+작업 브랜치 `feat/w3-handover-scenario`. 명령은 모두 컨테이너 `mpquic-ho` 안에서 실행한다(`docker exec -it mpquic-ho bash`).
+
+### 빌드
+
+```bash
+cd /workspace/mpquic && ./waf build      # scratch만 바뀌었으면 수 분 이내
+```
+
+### 1회 실행 예
+
+```bash
+# 프로그램 직접 실행 (결과: --outPrefix 폴더의 summary.csv, events.csv, scheduler1-rx.txt, scheduler1-paths.txt)
+cd /workspace/mpquic
+LD_LIBRARY_PATH=build/lib build/scratch/mpquic-sched-lab --profile=wifi5g --scenario=ho_fade \
+  --SchedulerType=1 --Seed=1 --outPrefix=/tmp/one
+
+# run_sweep.py로 1회 (scenarios.json 값 그대로, 결과: /tmp/one-sweep/runs.csv)
+cd /workspace/mpquic/3w-4w
+python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --jobs 1 --out /tmp/one-sweep
+```
+
+- 시나리오: `none`, `ho_fade`, `ho_blackout`, `ho_mbb_emul`, `ho_long`. 프로파일: `wifi5g`, `drone`. 그 밖의 인자는 `CHANGES.md` Task 1·3·4.
+- 기본값(`maxSimTime` 60)으로 1회에 20~90초 걸린다(아래 표). 짧게 확인할 때는 `--dataSize=2000000 --maxSimTime=10`(3초 안팎).
+- `python3 run_sweep.py --list`로 시나리오·그룹·스케줄러 목록, `--dry-run`으로 실행할 명령만 볼 수 있다.
+
+### 3주차 5-seed 실행 (tmux)
+
+```bash
+docker exec -it mpquic-ho bash
+tmux new -s w3check
+cd /workspace/mpquic/3w-4w && python3 run_sweep.py --group w3-check --seeds 1-5
+# 분리 Ctrl-b d, 다시 붙기 tmux attach -t w3check
+
+# w3-check가 끝난 뒤 (같은 세션에서)
+python3 run_sweep.py --group w3-sens --seeds 1-5
+```
+
+- `--jobs` 기본값은 CPU 수(컨테이너 `nproc` = 16)다.
+- 결과 폴더: `3w-4w/results/<YYYYMMDD>_<tag>/`. tag 기본값은 그룹 이름이라 `results/<YYYYMMDD>_w3-check/`, `results/<YYYYMMDD>_w3-sens/`가 된다.
+  - `runs.csv`: 실행마다 1줄(`status` ok / incomplete / failed / timeout, `wall_s`, `summary.csv` 열).
+  - `meta.json`: 실행 명령, 커밋 해시, 시나리오 값.
+  - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지).
+- 진행 확인: `wc -l results/<YYYYMMDD>_w3-check/runs.csv`(헤더 포함 281줄이면 끝), `tail -3 results/<YYYYMMDD>_w3-check/runs.csv`.
+- 중간에 끊겨도 같은 명령을 같은 날 다시 실행하면(또는 `--out`으로 같은 폴더를 주면) 이미 ok·incomplete인 실행은 건너뛴다.
+- `3w-4w/results/`는 아직 `.gitignore`에 없다. 결과는 `git add`하지 않는다.
+
+### 알려진 제약
+
+- `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
+
+### 미정 사항
+
+- seed: 1~2주차와 같이 `RngSeedManager::SetSeed (seed)`로 seed를 바꾼다(`RngRun`은 1 고정). ns-3 권장 방식인 `SetRun`(seed 고정, run 번호만 바꿈)으로 바꿀지는 4주차 30-seed 실행 전에 정한다.
+
+### 실행 시간 측정 (Task 6, MinRTT seed 1)
+
+`python3 run_sweep.py --group w3-check --schedulers MinRTT --seeds 1 --jobs 1 --out /tmp/w3-timing`, 커밋 `2e7da9a`, 기본 인자(`maxSimTime` 60). 한 번에 1개씩 돌렸고 8회 합계 517 s.
+
+| 시나리오 | status | completed | fct_s | rx_bytes | wall_s |
+|---|---|---|---|---|---|
+| `wifi5g_none` | ok | 1 | 20.62 | 25,000,000 | 87.27 |
+| `wifi5g_ho_fade` | ok | 1 | 13.63 | 25,000,000 | 81.11 |
+| `wifi5g_ho_blackout` | incomplete | 0 | | 3,796,674 | 53.77 |
+| `wifi5g_ho_mbb_emul` | incomplete | 0 | | 10,588,418 | 90.63 |
+| `drone_none` | ok | 1 | 13.39 | 20,000,000 | 64.55 |
+| `drone_ho_fade` | ok | 1 | 13.46 | 20,000,000 | 59.39 |
+| `drone_ho_blackout` | incomplete | 0 | | 3,424,086 | 22.58 |
+| `drone_ho_mbb_emul` | incomplete | 0 | | 7,788,250 | 57.93 |
+
+평균 64.65 s/회.
+
+### 예상 소요 시간
+
+| 그룹 | 실행 수 | 1회 값(s) | 직렬 합계 | 16개 병렬(이상적) | 여유 ×2 |
+|---|---|---|---|---|---|
+| `w3-check` (5-seed) | 8 × 7 × 5 = 280 | 64.65 (8개 평균) | 5.0 h | 19 분 | 38 분 |
+| `w3-sens` (5-seed) | 6 × 7 × 5 = 210 | 38.17 (`ho_blackout` 2개 평균) | 2.2 h | 8 분 | 17 분 |
+| `w4-main` 본 실험 (30-seed) | 2 × 3 × 7 × 30 = 1,260 | 60.90 (H1~H3 6개 평균) | 21.3 h | 80 분 | 160 분 |
+| `w4-main` 민감도 (30-seed) | 6 × 7 × 30 = 1,260 | 38.17 (`ho_blackout` 2개 평균) | 13.4 h | 50 분 | 100 분 |
+| `w4-main` 합계 | 2,520 | | 34.7 h | 2.2 h | 4.3 h |
+| `w4-long` (30-seed, 추정) | 2 × 7 × 30 = 420 | 210.75 (`ho_fade` × 3) | 24.6 h | 92 분 | 3.1 h |
+
+가정
+- 1회 값은 MinRTT seed 1의 값이다. 다른 스케줄러·seed는 수신량과 멈추는 시점이 달라 1회 시간이 다를 수 있다. `w3-check` 5-seed 결과의 `wall_s`로 다시 계산한다.
+- 16개 병렬은 직렬 합계 ÷ 16이다. 컨테이너 `nproc` = 16이지만 CPU는 i9-9900K 8코어 16스레드(하이퍼스레딩)라, 병렬 실행 때 1회 시간이 `--jobs 1` 측정값보다 길어진다. 그래서 물리 코어 8개 기준(×2)을 여유 값으로 같이 적었다.
+- `w3-sens`의 `hoDur` 0.5 / 2.0 / 4.0은 모두 `hoDur` 2.0 측정값으로 계산했다.
+- `w4-main`은 프로파일 2개 × H1~H3 × 7종 × 30 + 민감도 6개(`ho_blackout` `hoDur` 3개 × 프로파일 2개) × 7종 × 30으로 가정했다. 세미나에서 프로파일이나 민감도 범위가 바뀌면 다시 계산한다. `none`을 30-seed로 같이 돌리면 420회, 직렬 8.9 h(16개 병렬 33 분)가 더 든다(`none` 2개 평균 75.91 s).
+- `w4-long`(`ho_long`)은 측정하지 않았다. 전송량이 `ho_fade`의 3배(wifi5g 75,000,000 B, drone 60,000,000 B)라 `ho_fade` 1회 값을 3배 해 추정했다(wifi5g 243.3 s, drone 178.2 s). 실제로는 15 s 단절 뒤 수신이 멈추면(`completed=0`) 이보다 짧을 수 있다. 1회 timeout(`--timeout` 기본 900 s)보다는 짧다.
