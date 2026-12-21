@@ -50,6 +50,11 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - 기본값(`maxSimTime` 60)으로 1회에 20~90초 걸린다(아래 표). 짧게 확인할 때는 `--dataSize=2000000 --maxSimTime=10`(3초 안팎).
 - `python3 run_sweep.py --list`로 시나리오·그룹·스케줄러 목록, `--dry-run`으로 실행할 명령만 볼 수 있다.
 
+### 시계열 (`timeseries.csv`)
+
+- 실행마다 경로별 cwnd, ssthresh, in-flight, RTT 표본, 코드 SRTT와 EWMA SRTT, 혼잡 상태, TLP·RTO 횟수, 손실 감지 타이머 상태, 송·수신 바이트, 재전송 바이트, 병목 드롭을 0.1 s마다 기록한다(`--tsInterval`, `--tsLog=0`이면 끔). 열 설명은 `CHANGES.md`의 "시계열 추적".
+- `--netsim`이면 NetSimulyzer 그래프 4개, `--anim`이면 NetAnim 노드 카운터 7개(Stats 탭)로도 볼 수 있다.
+
 ### 시각화 옵션
 
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
@@ -73,7 +78,7 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 - 결과 폴더: `3w-4w/results/<YYYYMMDD>_<tag>/`. tag 기본값은 그룹 이름이라 `results/<YYYYMMDD>_w3-check/`, `results/<YYYYMMDD>_w3-sens/`가 된다.
   - `runs.csv`: 실행마다 1줄(`status` ok / incomplete / failed / timeout, `wall_s`, `summary.csv` 열).
   - `meta.json`: 실행 명령, 커밋 해시, 시나리오 값.
-  - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지).
+  - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `timeseries.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지).
 - 진행 확인: `wc -l results/<YYYYMMDD>_w3-check/runs.csv`(헤더 포함 281줄이면 끝), `tail -3 results/<YYYYMMDD>_w3-check/runs.csv`.
 - 중간에 끊겨도 같은 명령을 같은 날 다시 실행하면(또는 `--out`으로 같은 폴더를 주면) 이미 ok·incomplete인 실행은 건너뛴다.
 - `3w-4w/results/`는 `3w-4w/.gitignore`로 git에서 빠진다. 결과는 `git add`하지 않는다.

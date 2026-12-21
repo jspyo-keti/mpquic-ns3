@@ -163,10 +163,11 @@ class ArgsAndGroupsTest(unittest.TestCase):
 
 
 FAKE_PROGRAM = """#!/bin/sh
-# stand-in for mpquic-sched-lab: writes the 4 kept files + one extra file, echoes its args
+# stand-in for mpquic-sched-lab: writes the 5 kept files + one extra file, echoes its args
 echo "$@" > stdout_args.txt
 printf '%s\\n' '{header}' '{row}' > summary.csv
 echo 't_app_s,path,kind,bw_mbps,delay_ms,loss' > events.csv
+echo 't_app_s,path,cwnd_B' > timeseries.csv
 echo 'rx' > scheduler1-rx.txt
 echo 'paths' > scheduler1-paths.txt
 exit {rc}
@@ -193,7 +194,7 @@ class RunOneTest(unittest.TestCase):
         r = run_sweep.run_one(job, keep_raw, raw_root, 30)
         return r, raw_root / "wifi5g_ho_fade__MinRTT__s3"
 
-    def test_run_one_ok_keeps_four_files(self):
+    def test_run_one_ok_keeps_five_files(self):
         r, d = self.run_fake("wifi5g,ho_fade,1,3,2,2,25000000,60,1,1,9.5,25000000,9.5,21.05,15000000,10000000,1.2")
         self.assertEqual(r["status"], "ok")
         self.assertEqual(r["scenario"], "wifi5g_ho_fade")
@@ -204,7 +205,7 @@ class RunOneTest(unittest.TestCase):
         self.assertTrue(r["cmd"].startswith("fake-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0"))
         self.assertEqual(set(set(r) - set(run_sweep.COLUMNS)), set())
         self.assertEqual(sorted(p.name for p in d.iterdir()),
-                         ["events.csv", "scheduler1-paths.txt", "scheduler1-rx.txt", "summary.csv"])
+                         ["events.csv", "scheduler1-paths.txt", "scheduler1-rx.txt", "summary.csv", "timeseries.csv"])
 
     def test_run_one_incomplete_and_keep_raw(self):
         r, d = self.run_fake("wifi5g,ho_fade,1,3,2,2,25000000,60,1,0,,9000000,2.01,1.2,4000000,5000000,1.2",

@@ -77,7 +77,7 @@ COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
                             if c not in ("scheduler_id", "seed")]
 
 # files kept for every run; everything else (stdout/stderr, ...) only with --keep-raw or when the run failed
-KEEP_ALWAYS = ["summary.csv", "events.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
+KEEP_ALWAYS = ["summary.csv", "events.csv", "timeseries.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
 
 
 # ---------------------------------------------------------------- helpers
@@ -370,7 +370,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="parallel runs (default: all CPUs)")
     ap.add_argument("--timeout", type=int, default=900, help="per-run timeout in seconds")
     ap.add_argument("--keep-raw", action="store_true",
-                    help="keep every file of every run (summary.csv, events.csv, scheduler*-rx.txt, "
+                    help="keep every file of every run (summary.csv, events.csv, timeseries.csv, scheduler*-rx.txt, "
                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone "
