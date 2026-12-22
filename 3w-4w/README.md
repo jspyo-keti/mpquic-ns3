@@ -21,6 +21,8 @@
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
+| `kpi.py` | sweep 결과 폴더에서 핸드오버 KPI(`kpi.csv`, `kpi_summary.md`)와 Layer A 시계열(`layer_a/`) 계산 |
+| `plot_3panel.py` | 1회 실행의 3단 그림: 수신 속도, SRTT·cwnd, 누적 수신 바이트 |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
@@ -131,6 +133,21 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 | `drone_ho_mbb_emul` | incomplete | 0 | | 7,788,250 | 57.93 |
 
 평균 64.65 s/회.
+
+### KPI와 3단 그림
+
+```bash
+cd /workspace/mpquic/3w-4w
+D=results/<날짜>_w3_handover
+python3 kpi.py $D                                  # kpi.csv, kpi_summary.md, layer_a/ (seed 1~3)
+python3 plot_sweep.py $D                           # kpi.csv가 있으면 07_stall, 08_switch, 09_bad_path도 그림
+python3 plot_3panel.py $D/raw/*_ho_*__s1 --out $D/plots/panel3
+```
+
+- KPI 정의와 계산 구간은 `kpi.py` 머리말에 있다. 도달하지 못한 시간은 0이 아니라 빈칸이다.
+- `switch_time_s`, `reentry_time_s`는 경로(IP) 수신 속도로 잰다. 앱 수신이 멈춰 있어도 짧게 나올 수 있으므로 `stall_dur_s`와 함께 읽는다.
+- 2026-12-22 이전에 만든 폴더에는 앱 수신량이 없어 `stall_dur_s`, `min_thr_mbps`, `retrans_ratio`, 패킷 지연이 빈칸이다.
+- 시각 지정 비율 전환: `run_sweep.py --group w3-ratio-ho --schedulers FixedRatio`. 직접 실행할 때는 `--SchedulerType=7 --ratio=70:30 --ratioAt=2.0=0:100,4.0=70:30`(앱 시각).
 
 ### 예상 소요 시간
 

@@ -11,6 +11,8 @@ Writes <run>/plots/:
   04_last_rx.png        app time of the last byte the application received (when a stalled run stopped)
   05_path_share.png     share of P0 and P1 in the IP bytes at the server, pK / (p0 + p1), median
   06_fct_vs_none.png    fct minus the fct of "none" with the same scheduler and seed (both completed)
+  07_stall.png 08_switch.png 09_bad_path.png   KPIs of <run>/kpi.csv (python3 kpi.py <run> first), handover
+                        entries only; a dot = one seed with a value
   timeseries/<entry>_<variable>.png   one panel per scheduler; line = median over the seeds, band =
                         min..max; P0 solid blue, P1 dashed red; gray = path cut, orange = degraded
   summary.csv, summary.md   medians per scenario entry x scheduler
@@ -30,7 +32,10 @@ from plot_timeseries import LW, PATH_COLOR, PATH_STYLE, shade_events  # noqa: E4
 ORDER = ["RR", "MinRTT", "BLEST", "ECF", "Peekaboo", "EAT", "MinRTT-multi"]
 # same scheduler colors as 1w-2w/summary.py
 COLOR = {"RR": "green", "MinRTT": "red", "BLEST": "blue", "ECF": "c", "Peekaboo": "orange",
-         "EAT": "purple", "MinRTT-multi": "brown"}
+         "EAT": "purple", "MinRTT-multi": "brown", "FixedRatio": "gray"}
+KPI_CHARTS = [("stall_dur_s", "s", "Application stall after the event", "07_stall.png"),
+              ("switch_time_s", "s", "Time until P1 carries 80% of its link rate (runs that reach it)", "08_switch.png"),
+              ("bad_path_tx_ratio", "P0 share of sent bytes", "Bytes sent on P0 in its bad period", "09_bad_path.png")]
 TS_VARS = [("rx_rate", "rx_rate_mbps", 1, "Mb/s", "Received per interval, data direction"),
            ("cwnd", "cwnd_B", 1e-3, "KB", "Congestion window"),
            ("inflight", "inflight_B", 1e-3, "KB", "Bytes in flight"),
@@ -262,6 +267,12 @@ def main():
     if fade:
         bars(d, fade, scheds, "fct_vs_none", "s", "fct - fct(none)\nsame scheduler and seed, both completed",
              out / "06_fct_vs_none.png", zero_line=True)
+    if (run / "kpi.csv").exists():
+        k = d[KEY + ["profile", "ho_scenario", "done"]].merge(
+            pd.read_csv(run / "kpi.csv")[KEY + [c for c, *_ in KPI_CHARTS]], on=KEY, how="left")
+        ho = [e for e in entries if not k.loc[k["scenario"].eq(e), "ho_scenario"].eq("none").all()]
+        for col, ylabel, title, name in KPI_CHARTS if ho else []:
+            bars(k, ho, scheds, col, ylabel, "%s (bar = median, dots = %s)" % (title, n), out / name)
     for e in entries:
         ts_figs(run / "raw", e, scheds, seeds, a.tmax, out / "timeseries")
     print("%d runs -> %s (%d PNG)" % (len(d), out, len(list(out.rglob("*.png")))))

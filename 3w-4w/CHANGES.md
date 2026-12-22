@@ -2773,3 +2773,32 @@ index d8d2231..908a90d 100644
 - `timeseries.csv` 끝 열: `target_ratio`, `sched_pkts`, `sched_spill_pkts`(다른 스케줄러는 -1, 0, 0).
 - `run_sweep.py`: `FixedRatio` 추가. `--schedulers all`은 계속 기존 7종이다. `scenarios.json`에 그룹 `w3-ratio`(10개) 추가.
 - `ratio_check.py`: 목표·실제 비율 표와 그림.
+
+## 핸드오버 KPI, 3단 그림, 시각 지정 비율 전환 (브랜치 feat/w3-kpi)
+
+기존 스케줄러 7종 `wifi5g_none`, MinRTT `ho_fade`·`ho_blackout`·`ho_mbb_emul`, FixedRatio 70:30(모두 wifi5g seed 1, 11회)의 rx 트레이스, 시계열의 기존 열, 요약이 변경 전과 같다.
+
+- `timeseries.csv` 끝 열 추가: `app_rx_bytes`(서버 앱이 받은 누적 바이트, 두 경로 행에 같은 값), `tx_pkts`(클라이언트가 보낸 QUIC 패킷 누적)
+- `summary.csv` 끝 열 추가: `p95_pkt_delay_ms`, `p99_pkt_delay_ms`(STREAM 데이터가 든 QUIC 패킷의 편도 지연, 사라진 패킷 제외)
+
+```diff
+-         "...,sim_wall_s"
++         "...,sim_wall_s,p95_pkt_delay_ms,p99_pkt_delay_ms"
+```
+
+- `run_sweep.py`: 두 열을 `runs.csv` 끝에 추가. 이전에 만든 폴더에 이어서 실행하면 그 파일의 열을 그대로 쓴다(열이 밀리지 않게).
+
+```diff
+-    w = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
++    w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")   # fields = 기존 runs.csv의 열, 없으면 COLUMNS
+```
+
+- `--ratioAt=2.0=0:100,4.0=70:30`(`ratio-switch.*`): 지정한 앱 시각에 ID 7의 목표 비율을 바꾼다. 스케줄러는 바뀐 시점부터 비율을 다시 센다(이전 목표의 부족분을 메우지 않음). `src` 변경은 `mp-quic-scheduler.h/.cc`의 ID 7 부분뿐이다.
+
+```diff
+-        double lag = m_ratioTarget[j] * (total + 1) - m_ratioAssigned[j];
++        double lag = m_ratioTarget[j] * (total + 1) - (m_ratioAssigned[j] - m_ratioBase[j]);
+```
+
+- `scenarios.json`: 그룹 `w3-ratio-ho`(6개) 추가. 이벤트 시각에 맞춰 P0를 비우고 복구 때 70:30으로 되돌린다.
+- 새 파일: `kpi.py`, `plot_3panel.py`, `tests/test_kpi.py`. `plot_sweep.py`는 `kpi.csv`가 있으면 KPI 막대 3장을 더 그린다.

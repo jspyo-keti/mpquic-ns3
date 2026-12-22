@@ -12,7 +12,7 @@
     "BLambda 200 / BVar 0 (BLEST/ECF scheduler parameters) are the week 1-2 defaults; they are program arguments of",
     "mpquic-sched-lab (--BLambda, --BVar) and run_sweep.py passes them on every run, like week 1-2.",
     "Groups: w3-check = {wifi5g, drone} x {none, ho_fade, ho_blackout, ho_mbb_emul}; w3-sens = ho_blackout x hoDur {0.5, 2.0, 4.0}",
-    "x {wifi5g, drone}; w3-ratio = {wifi5g, drone} x none x 5 target ratios, run with --schedulers FixedRatio; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
+    "x {wifi5g, drone}; w3-ratio = {wifi5g, drone} x none x 5 target ratios, run with --schedulers FixedRatio; w3-ratio-ho = target ratio switched at the event times; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
   ],
   "defaults": {
     "program": "mpquic-sched-lab",
@@ -54,6 +54,14 @@
       "drone_r50_50",
       "drone_r30_70",
       "drone_r0_100"
+    ],
+    "w3-ratio-ho": [
+      "wifi5g_r_ho_fade",
+      "wifi5g_r_ho_blackout",
+      "wifi5g_r_ho_mbb_emul",
+      "drone_r_ho_fade",
+      "drone_r_ho_blackout",
+      "drone_r_ho_mbb_emul"
     ],
     "w4-main": [],
     "w4-long": []
@@ -304,6 +312,66 @@
       "params": {
         "profile": "drone",
         "ratio": "0:100"
+      }
+    },
+    "wifi5g_r_ho_fade": {
+      "base": "ho_fade",
+      "desc": "wifi5g: ho_fade, FixedRatio (ID 7) starts at 70:30, target switched at the event times (2.0=0:100,7.0=70:30)",
+      "desc_ko": "wifi5g + ho_fade: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 2.0 s에 0:100(P0 비움), 7.0 s에 70:30. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "70:30",
+        "ratioAt": "2.0=0:100,7.0=70:30"
+      }
+    },
+    "wifi5g_r_ho_blackout": {
+      "base": "ho_blackout",
+      "desc": "wifi5g: ho_blackout, FixedRatio (ID 7) starts at 70:30, target switched at the event times (2.0=0:100,4.0=70:30)",
+      "desc_ko": "wifi5g + ho_blackout: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 2.0 s에 0:100(P0 비움), 4.0 s에 70:30. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "70:30",
+        "ratioAt": "2.0=0:100,4.0=70:30"
+      }
+    },
+    "wifi5g_r_ho_mbb_emul": {
+      "base": "ho_mbb_emul",
+      "desc": "wifi5g: ho_mbb_emul, FixedRatio (ID 7) starts at 100:0, target switched at the event times (2.0=70:30,4.0=0:100)",
+      "desc_ko": "wifi5g + ho_mbb_emul: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 0 s 100:0, 2.0 s에 70:30, 4.0 s에 0:100(P0 비움). --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "100:0",
+        "ratioAt": "2.0=70:30,4.0=0:100"
+      }
+    },
+    "drone_r_ho_fade": {
+      "base": "ho_fade",
+      "desc": "drone: ho_fade, FixedRatio (ID 7) starts at 70:30, target switched at the event times (2.0=0:100,7.0=70:30)",
+      "desc_ko": "drone + ho_fade: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 2.0 s에 0:100(P0 비움), 7.0 s에 70:30. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "70:30",
+        "ratioAt": "2.0=0:100,7.0=70:30"
+      }
+    },
+    "drone_r_ho_blackout": {
+      "base": "ho_blackout",
+      "desc": "drone: ho_blackout, FixedRatio (ID 7) starts at 70:30, target switched at the event times (2.0=0:100,4.0=70:30)",
+      "desc_ko": "drone + ho_blackout: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 2.0 s에 0:100(P0 비움), 4.0 s에 70:30. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "70:30",
+        "ratioAt": "2.0=0:100,4.0=70:30"
+      }
+    },
+    "drone_r_ho_mbb_emul": {
+      "base": "ho_mbb_emul",
+      "desc": "drone: ho_mbb_emul, FixedRatio (ID 7) starts at 100:0, target switched at the event times (2.0=70:30,4.0=0:100)",
+      "desc_ko": "drone + ho_mbb_emul: 고정 비율 스케줄러(ID 7)의 목표를 이벤트 시각에 맞춰 전환. 0 s 100:0, 2.0 s에 70:30, 4.0 s에 0:100(P0 비움). --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "100:0",
+        "ratioAt": "2.0=70:30,4.0=0:100"
       }
     }
   }

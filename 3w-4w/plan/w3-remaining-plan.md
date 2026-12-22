@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 상태: Task 3·4(ID 7)는 완료. **나머지 Task는 승인 전**이며, 승인 전에는 코드를 만들지 않는다.
+- 상태(2026-12-22): Task 1~5와 9-1 완료, Task 7·8 진행 중. Task 6(5-seed 재실행)과 9-2·9-3은 그래프를 다시 뽑을 때 함께 실행한다.
 - 근거: 과업지시서 `261217_mpquic_핸드오버_과업지시서.pdf` 4절(ID 7, 로깅, KPI), 5절(3주차 통과 기준), 6절(결과 보관), 7절(중간 세미나)
 - 앞 문서: `handover-scenario-design.md`(STEP 2 설계), `handover-scenario-tasks.md`(Task 1~7 완료)
 - 표기: "지시서"는 원문에 있는 것, **[제안]**은 이 문서가 정한 것으로 검토 때 바꿀 수 있다.
@@ -21,7 +21,7 @@
 |---|---|---|
 | 코드 제약 4항목 점검 문서 | 완료 | 5-seed에서 찾은 11·12번의 원인 추정, OLIA 문제(13번) 기록 |
 | ID 7 등록·고정 비율 검증, RTT 비대칭 괴리 원인 | 완료(2026-12-22) | 세미나 안건으로 TLP 처리 방향 |
-| 100 ms 시계열과 요약 지표(Layer A/B) | 일부 | 시계열은 있음. 지시서 형식의 파일, 앱 수신량·송신 패킷 수·패킷 지연, KPI 계산이 없음 |
+| 100 ms 시계열과 요약 지표(Layer A/B) | 구현 완료(2026-12-22) | 5-seed에 적용(Task 6) |
 | 프로파일 2개, H1~H3, `run_sweep.py` | 완료 | H3은 경로 추가·제거 없는 에뮬레이션(사용자 결정). 세미나 안건 |
 | 7종 × H1~H3 × 5-seed, 대표 seed 시계열 그림 1세트 | 일부 | 280회 완료. 지시서의 **3단 플롯**이 없음 |
 | (7절) 중간 세미나 자료 | **안 함** | 제약 공유, 시계열 워크스루, 참고 문헌 2편 정리, 합의 안건 |
@@ -84,6 +84,8 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 1: 시계열·요약에 KPI 원자료 추가
 
+> **완료 (2026-12-22).**
+
 **Files:**
 - Modify: `scratch/mpquic-sched-lab/timeseries.h`, `timeseries.cc`, `mpquic-sched-lab.cc`
 - Modify: `3w-4w/run_sweep.py`(`SUMMARY_COLUMNS`), Test: `3w-4w/tests/test_run_sweep.py`
@@ -92,14 +94,16 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 - Produces: `timeseries.csv` 끝 열 `app_rx_bytes`(앱 누적 수신, 두 경로 행에 같은 값), `tx_pkts`(클라이언트가 그 경로로 보낸 QUIC 패킷 누적)
 - Produces: `summary.csv` 끝 열 `p95_pkt_delay_ms`, `p99_pkt_delay_ms`
 
-- [ ] **1-1** `run_sweep` 시험: 새 두 열이 있는 `summary.csv`는 값이 행에 들어가고, 없는 예전 파일은 빈칸으로 통과. 실패 확인
-- [ ] **1-2** `SUMMARY_COLUMNS`에 두 열 추가, 시험 통과
-- [ ] **1-3** `app_rx_bytes`, `tx_pkts` 기록. `tx_pkts`는 `TsClientTx`에서 short header 패킷마다 1
-- [ ] **1-4** 패킷 지연: 클라이언트 `SendOutgoing`에서 (경로, 패킷 번호) → 송신 시각을 적고, 서버 `LocalDeliver`에서 도착 시각과의 차를 모은다. STREAM 데이터가 든 패킷만, 사라진 패킷은 제외. 조각난 패킷도 다시 합쳐진 뒤 재므로 FlowMonitor 지연 대신 이 방법을 쓴다
-- [ ] **1-5** 확인: Global Constraints의 두 실행에서 기존 27개 열과 rx 트레이스가 지금 결과와 같음. 마지막 `app_rx_bytes` = `summary.csv`의 `rx_bytes`. `none` wifi5g의 p95가 편도 지연(5 ms)보다 크고 RTT 표본 범위 안
-- [ ] **1-6** `CHANGES.md`, PR
+- [x] **1-1** `run_sweep` 시험: 새 두 열이 있는 `summary.csv`는 값이 행에 들어가고, 없는 예전 파일은 빈칸으로 통과. 실패 확인
+- [x] **1-2** `SUMMARY_COLUMNS`에 두 열 추가, 시험 통과
+- [x] **1-3** `app_rx_bytes`, `tx_pkts` 기록. `tx_pkts`는 `TsClientTx`에서 short header 패킷마다 1
+- [x] **1-4** 패킷 지연: 클라이언트 `SendOutgoing`에서 (경로, 패킷 번호) → 송신 시각을 적고, 서버 `LocalDeliver`에서 도착 시각과의 차를 모은다. STREAM 데이터가 든 패킷만, 사라진 패킷은 제외. 조각난 패킷도 다시 합쳐진 뒤 재므로 FlowMonitor 지연 대신 이 방법을 쓴다
+- [x] **1-5** 확인: Global Constraints의 두 실행에서 기존 27개 열과 rx 트레이스가 지금 결과와 같음. 마지막 `app_rx_bytes` = `summary.csv`의 `rx_bytes`. `none` wifi5g의 p95가 편도 지연(5 ms)보다 크고 RTT 표본 범위 안
+- [x] **1-6** `CHANGES.md`, PR
 
 ### Task 2: `kpi.py` (Layer B)와 Layer A 파일
+
+> **완료 (2026-12-22).** `reentry_time_s`는 이벤트 직전 속도가 낮은 실행에서 앱이 멈춰 있어도 0에 가깝게 나올 수 있다. 정의는 그대로 두고 세미나 안건으로 넘긴다.
 
 **Files:**
 - Create: `3w-4w/kpi.py`, `3w-4w/tests/test_kpi.py`
@@ -137,16 +141,16 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 **Layer A 열** (지시서 순서 그대로): `time_s, path_id, tx_bytes, rx_bytes, inst_thr_mbps, srtt_ms, cwnd_bytes, inflight_bytes, loss_pkts, retrans_pkts, subflow_state, target_ratio, actual_ratio, trigger_event`. 바이트와 패킷 수는 100 ms 구간 값, `srtt_ms`는 EWMA 값(코드 값은 4번 버그), `loss_pkts`는 링크 드롭+큐 드롭, `actual_ratio`는 구간 송신 바이트 비율, ID 7이 아니면 `target_ratio`는 빈칸. 대표 seed는 1~3으로 고정한다(결과를 보고 고르지 않음).
 
-- [ ] **2-1** 시험 작성(손으로 만든 100 ms 시계열) 후 실패 확인
+- [x] **2-1** 시험 작성(손으로 만든 100 ms 시계열) 후 실패 확인
   - 앱 수신이 2.0 s에 멈추고 P1은 계속 받는 `ho_blackout` → `stall_dur_s == 6.0`, `min_thr_mbps == 0`
   - P1이 2.7 s부터 정상 대역폭의 90%로 계속 → `switch_time_s == 0.7`, 0.4초만 유지하면 빈칸
   - `fct_s = 3.0`인 완료 실행 → 3.0 s 뒤 구간은 stall에 넣지 않음
   - `P0 100 B, P1 300 B` 송신 → `bad_path_tx_ratio == 0.25`
   - 시계열이 없거나 중간에 끊긴 실행 → 행은 남고 `kpi_note`에 이유
   - `none` → 이벤트 KPI 모두 빈칸
-- [ ] **2-2** `kpi.py` 구현, 시험 통과
-- [ ] **2-3** Layer A 시험(열 이름·순서, `trigger_event`가 이벤트가 든 구간에만 한 번) 후 구현
-- [ ] **2-4** README 사용법, PR
+- [x] **2-2** `kpi.py` 구현, 시험 통과
+- [x] **2-3** Layer A 시험(열 이름·순서, `trigger_event`가 이벤트가 든 구간에만 한 번) 후 구현
+- [x] **2-4** README 사용법, PR
 
 ### Task 3: 스케줄러 ID 7 `FIXED_RATIO`
 
@@ -188,13 +192,15 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 5: 3단 플롯
 
+> **완료 (2026-12-22).**
+
 **Files:**
 - Create: `3w-4w/plot_3panel.py`
 - Modify: `3w-4w/plot_sweep.py`(KPI 막대 `07_stall.png`, `08_switch.png`, `09_bad_path.png`)
 
-- [ ] **5-1** `python3 plot_3panel.py <실행 폴더>` → `panel3.png`. (상) P0·P1 수신 속도와 앱 수신 속도, 열화·단절 음영 (중) SRTT(EWMA, 왼쪽 축)와 cwnd(오른쪽 축) (하) 경로별 누적 수신 바이트. P0 파란 실선, P1 빨간 점선
-- [ ] **5-2** 기존 결과 1회로 그려 보고, 앱 수신이 없는 예전 파일이면 그 선만 빼고 그려지는지 확인
-- [ ] **5-3** `plot_sweep.py`에 KPI 막대 추가(`kpi.csv`가 있을 때만), PR
+- [x] **5-1** `python3 plot_3panel.py <실행 폴더>` → `panel3.png`. (상) P0·P1 수신 속도와 앱 수신 속도, 열화·단절 음영 (중) SRTT(EWMA, 왼쪽 축)와 cwnd(오른쪽 축) (하) 경로별 누적 수신 바이트. P0 파란 실선, P1 빨간 점선
+- [x] **5-2** 기존 결과 1회로 그려 보고, 앱 수신이 없는 예전 파일이면 그 선만 빼고 그려지는지 확인
+- [x] **5-3** `plot_sweep.py`에 KPI 막대 추가(`kpi.csv`가 있을 때만), PR
 
 ### Task 6: 5-seed 다시 실행과 결과 폴더
 
@@ -235,11 +241,13 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 9 (선택, 지시서 "권장 확장"): 시각 지정 비율 전환
 
+> **9-1 구현 완료 (2026-12-22)**, 그룹 `w3-ratio-ho` 추가. 9-2와 9-3은 Task 6(5-seed)과 함께 실행한다.
+
 **Interfaces:**
 - Consumes: Task 3의 `TargetRatio`
 - Produces: 프로그램 인자 `--ratioAt="2.0=0:100,4.0=70:30"`(앱 시각)
 
-- [ ] **9-1** 지정 시각에 목표 비율을 바꾸고 배정 누적을 0으로 되돌림(전환 전 부족분을 메우느라 비율이 틀어지지 않게)
+- [x] **9-1** 지정 시각에 목표 비율을 바꾸고 배정 누적을 0으로 되돌림(전환 전 부족분을 메우느라 비율이 틀어지지 않게)
 - [ ] **9-2** H1~H3 × 프로파일 2개 × seed 1~5 = 30회. 이벤트 시각에 맞춰 P0를 미리 비우는 설정
 - [ ] **9-3** 7종 중 가장 좋은 값과 KPI 비교. 6·10번 버그로 멈추는지도 함께 기록
 

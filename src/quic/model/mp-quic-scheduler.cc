@@ -682,8 +682,8 @@ MpQuicScheduler::SetNumOfLostPackets(uint16_t lost){
 
 // ---- FIXED_RATIO (ID 7, lab) ----
 
-void
-MpQuicScheduler::SetTargetRatio (std::string ratio)
+std::vector<double>
+MpQuicScheduler::ParseRatio (const std::string &ratio)
 {
   std::vector<double> v;
   double sum = 0;
@@ -707,8 +707,15 @@ MpQuicScheduler::SetTargetRatio (std::string ratio)
     {
       x /= sum;
     }
+  return v;
+}
+
+void
+MpQuicScheduler::SetTargetRatio (std::string ratio)
+{
+  m_ratioTarget = ParseRatio (ratio);
   m_ratioText = ratio;
-  m_ratioTarget = v;
+  m_ratioBase = m_ratioAssigned;   // do not make up for the share of the previous target
 }
 
 std::string
@@ -760,16 +767,17 @@ MpQuicScheduler::FixedRatio ()
     {
       m_ratioAssigned.resize (n, 0);
       m_ratioSpilled.resize (n, 0);
+      m_ratioBase.resize (n, 0);
     }
 
   const double mss = m_socket->GetSegSize ();
   const double appSize = m_socket->GetBytesInBuffer ();
   std::vector<int64_t> room (n), now (n, 0);
-  uint64_t total = 0;
+  uint64_t total = 0;       // packets assigned since the target was set
   for (uint32_t j = 0; j < n; j++)
     {
       room[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);
-      total += m_ratioAssigned[j];
+      total += m_ratioAssigned[j] - m_ratioBase[j];
     }
 
   // furthest behind its target among paths with target > 0 (and a free window if needRoom)
@@ -782,7 +790,7 @@ MpQuicScheduler::FixedRatio ()
           {
             continue;
           }
-        double lag = m_ratioTarget[j] * (total + 1) - m_ratioAssigned[j];
+        double lag = m_ratioTarget[j] * (total + 1) - (m_ratioAssigned[j] - m_ratioBase[j]);
         if (best < 0 || lag > bestLag)
           {
             best = j;

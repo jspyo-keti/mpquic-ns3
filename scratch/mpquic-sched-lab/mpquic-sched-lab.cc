@@ -32,6 +32,7 @@
  *   scenarios.*          handover scenarios (link events)
  *   timeseries.*         timeseries.csv (+ NetSimulyzer graphs / NetAnim counters)
  *   visual.*             NetSimulyzer and NetAnim (layout, links, ACK view, netsim-tx.csv)
+ *   ratio-switch.*       FixedRatio target changes at given app times (--ratioAt)
  *   nslog.*              ns-3 log to ns-log.txt (--nsLog)
  *
  * Link state (ApplyLinkState): rate on the router A side device only (data
@@ -47,6 +48,7 @@
 #include "timeseries.h"
 #include "visual.h"
 #include "nslog.h"
+#include "ratio-switch.h"
 
 NS_LOG_COMPONENT_DEFINE ("MpquicSchedLab");
 
@@ -107,6 +109,7 @@ main (int argc, char *argv[])
   int schedulerType = MpQuicScheduler::ROUND_ROBIN;
   std::string ratio = "50:50";       // FixedRatio (SchedulerType 7) target P0:P1
   std::string ratioMode = "strict";  // FixedRatio when the window of the target path is full
+  std::string ratioAt = "";          // FixedRatio target changes, app time=ratio
   int seed = 1;
   int ccType = QuicSocketBase::OLIA;
   std::string outPrefix = ".";
@@ -139,6 +142,7 @@ main (int argc, char *argv[])
   cmd.AddValue ("ratio", "SchedulerType 7: target share of new data per path, e.g. 70:30", ratio);
   cmd.AddValue ("ratioMode", "SchedulerType 7, target path window full: strict (wait) | spill (use another path; "
                 "with a bulk backlog this fills every window, so the ratio has no effect)", ratioMode);
+  cmd.AddValue ("ratioAt", "SchedulerType 7: target changes at app times, e.g. 2.0=0:100,4.0=70:30", ratioAt);
   cmd.AddValue ("Seed", "RNG seed", seed);
   cmd.AddValue ("CcType", "congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
   cmd.AddValue ("BLambda", "BLEST lambda (ns3::MpQuicScheduler::BlestLambda)", bLambda);
@@ -212,6 +216,11 @@ main (int argc, char *argv[])
     {
       NS_FATAL_ERROR ("--ratio '" << ratio << "': expected " << spec.size () << " values, e.g. 70:30");
     }
+  if (!ratioAt.empty () && schedulerType != MpQuicScheduler::FIXED_RATIO)
+    {
+      NS_FATAL_ERROR ("--ratioAt needs --SchedulerType=7");
+    }
+  std::vector<RatioChange> ratioChanges = ParseRatioAt (ratioAt, spec.size ());
   g_commStart = commStart;
   g_maxSimTime = maxSimTime;
   g_dataSize = static_cast<uint64_t> (dataSize);
@@ -307,6 +316,8 @@ main (int argc, char *argv[])
   sourceApps.Start (Seconds (commStart));
   sourceApps.Stop (Seconds (stopTime));
 
+  ScheduleRatioChanges (ratioChanges, commStart, sourceApps.Get (0));
+
   PacketSinkHelper sink ("ns3::QuicSocketFactory", InetSocketAddress (Ipv4Address::GetAny (), port));
   ApplicationContainer sinkApps = sink.Install (srv);
   sinkApps.Start (Seconds (0.0));
@@ -355,7 +366,7 @@ main (int argc, char *argv[])
   if (tsLog)
     {
       TimeseriesSetup (outPrefix, tsInterval, commStart, stopTime, sourceApps.Get (0), &flowmon, monitor, &paths,
-                       cli, nsOrch, anim);
+                       cli, srv, &g_rxBytes, nsOrch, anim);
     }
 
   Simulator::Stop (Seconds (stopTime));
@@ -400,7 +411,7 @@ main (int argc, char *argv[])
     {
       sum << ",p" << k << "_rx_bytes";
     }
-  sum << ",sim_wall_s" << std::endl;
+  sum << ",sim_wall_s,p95_pkt_delay_ms,p99_pkt_delay_ms" << std::endl;
   sum << profile << "," << scenario << "," << schedulerType << "," << seed << ","
       << hoStart << "," << hoDur << "," << g_dataSize << "," << maxSimTime << "," << commStart << ","
       << (g_completed ? 1 : 0) << ",";
@@ -418,7 +429,17 @@ main (int argc, char *argv[])
     {
       sum << "," << pathRx[k];
     }
-  sum << "," << simWall << std::endl;
+  sum << "," << simWall;
+  for (double pct : {95.0, 99.0})
+    {
+      double ms = TimeseriesDelayPct (pct);   // < 0: no data packet measured (or --tsLog=0)
+      sum << ",";
+      if (ms >= 0)
+        {
+          sum << ms;
+        }
+    }
+  sum << std::endl;
   sum.close ();
 
   std::cout << "mpquic-sched-lab: profile=" << profile << " scenario=" << scenario

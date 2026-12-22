@@ -65,7 +65,7 @@ SCHED_ORDER = [s for s in SCHEDULERS if s != "FixedRatio"]   # "all" = the 7 of 
 # mpquic-sched-lab arguments run_sweep passes (plus --SchedulerType and --Seed). BLambda/BVar (BLEST/ECF
 # parameters) are passed on every run with the week 1-2 values 200 / 0 from scenarios.json defaults.
 PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType",
-                "BLambda", "BVar", "ratio", "ratioMode"]
+                "BLambda", "BVar", "ratio", "ratioMode", "ratioAt"]
 
 COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wall_s", "returncode", "note", "cmd"]
 # summary.csv columns (design doc 6.2). Its "scenario" (the program scenario, e.g. ho_fade) is stored as
@@ -73,7 +73,8 @@ COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wa
 # Its scheduler_id/seed must equal the common columns (a mismatch goes into note).
 SUMMARY_COLUMNS = ["profile", "scenario", "scheduler_id", "seed", "ho_start_s", "ho_dur_s", "data_size",
                    "max_sim_time_s", "comm_start_s", "completed", "fct_s", "rx_bytes", "last_rx_s",
-                   "avg_thr_mbps", "p0_rx_bytes", "p1_rx_bytes", "sim_wall_s"]
+                   "avg_thr_mbps", "p0_rx_bytes", "p1_rx_bytes", "sim_wall_s",
+                   "p95_pkt_delay_ms", "p99_pkt_delay_ms"]
 SUMMARY_RENAME = {"scenario": "ho_scenario"}
 COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
                             if c not in ("scheduler_id", "seed")]
@@ -376,6 +377,16 @@ def failed_row(job, exc):
                             + build_args(job["scen"], job["sid"], job["seed"]))}
 
 
+def csv_fields(path):
+    """Columns to write: those of an existing runs.csv (resume), else COLUMNS."""
+    if Path(path).exists():
+        with open(path, newline="") as f:
+            head = next(csv.reader(f), None)
+        if head:
+            return head
+    return COLUMNS
+
+
 def result_row(fu, job):
     try:
         return fu.result()
@@ -498,8 +509,9 @@ def main():
     meta_path.write_text(json.dumps(meta, indent=1))
 
     new_file = not csv_path.exists()
+    fields = csv_fields(csv_path)
     f = open(csv_path, "a", newline="")
-    w = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+    w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
     if new_file:
         w.writeheader()
     for r in unsupported_rows:
