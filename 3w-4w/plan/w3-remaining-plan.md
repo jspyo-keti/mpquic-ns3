@@ -19,7 +19,7 @@
 
 | 지시서 3주차 항목 | 상태 | 남은 것 |
 |---|---|---|
-| 코드 제약 4항목 점검 문서 | 완료 | 없음(11~13번 원인 기록 완료, 2026-12-22) |
+| 코드 제약 4항목 점검 문서 | 완료 | 없음(11~15번 원인 기록 완료, 2026-12-22) |
 | ID 7 등록·고정 비율 검증, RTT 비대칭 괴리 원인 | 완료(2026-12-22) | 세미나 안건으로 TLP 처리 방향 |
 | 100 ms 시계열과 요약 지표(Layer A/B) | 구현 완료(2026-12-22) | 5-seed에 적용(Task 6) |
 | 프로파일 2개, H1~H3, `run_sweep.py` | 완료 | H3은 경로 추가·제거 없는 에뮬레이션(사용자 결정). 세미나 안건 |
@@ -229,7 +229,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 **Files:**
 - Create: `3w-4w/docs/report/w3-seminar.md`, `3w-4w/docs/report/w3-weekly-report.md`
 
-- [x] **8-1** 코드 제약 공유: 경로 전환, `ReTxTimeout`, `MP_ACK`, 버그 1~13번 한 줄 요약
+- [x] **8-1** 코드 제약 공유: 경로 전환, `ReTxTimeout`, `MP_ACK`, 버그 1~15번 한 줄 요약
 - [x] **8-2** 워크스루: H1~H3마다 3단 플롯 1장(파일 경로)과 전환 지연·stall이 생긴 시각
 - [x] **8-3** 참고 문헌 2편을 각각 한 페이지 이내로 정리. WNS3 2023 참고문헌 [12](Paasch 외, CellNet 2012), [21](Yang 외, GLOBECOM 2022)과 같은 논문임을 확인했다. PDF는 `QUIC/자료정리/논문/`에 있음(`Exploring Mobile_WiFi Handover with Multipath TCP.pdf`, `Scheduler_Design_for_Mobility-aware_Multipath_QUIC.pdf`)
 - [x] **8-4** 합의 안건. 안건마다 근거 수치, 선택지, 추천을 적음
