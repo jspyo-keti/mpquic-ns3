@@ -2448,3 +2448,55 @@ NsLogStop ()
     }
 }
 ```
+
+## 패킷 비행: ACK 색을 경로별 연한 색으로 (브랜치 feat/w3-ack-color)
+
+- `netsim_packets.py`에서 ACK 토큰이 모두 회색이라 어느 경로의 ACK인지 구분이 안 됐다. 같은 경로 색을 흰색 쪽으로 50% 섞은 색으로 바꿨다: P0 파랑(37,137,189) → 연한 파랑(146,196,222), P1 빨강(245,61,0) → 연한 빨강(250,158,128). 단절 중 검정은 그대로.
+- 후처리만 바뀌어 시뮬레이션 결과와는 무관하다. 토큰 수 같음(ho_fade 506, ho_blackout 325). 단위 시험 20개 통과.
+
+변경 코드(diff):
+
+```diff
+diff --git a/3w-4w/netsim_packets.py b/3w-4w/netsim_packets.py
+index 6465dcb..ad352d4 100644
+--- a/3w-4w/netsim_packets.py
++++ b/3w-4w/netsim_packets.py
+@@ -6,5 +6,5 @@ transmissions to netsim-tx.csv (one per router device per --netsimInterval, ever
+ the path is cut):
+   router A of path k (node 2+2k): data leaving on the bottleneck (path color)
+-  router B of path k (node 3+2k): ACK direction leaving on the bottleneck (gray)
++  router B of path k (node 3+2k): ACK direction leaving on the bottleneck (light path color)
+ (Older JSON files drew them as "node-transmit" bubbles; those are used if no --tx is given.)
+ This script turns each of them into a small sphere that flies
+@@ -39,4 +39,9 @@ PATH_COLORS = [{"red": 37, "green": 137, "blue": 189}, {"red": 245, "green": 61,
+ 
+ 
++def light(c, f=0.5):
++    """Path color blended toward white (ACK tokens): red -> light red, blue -> light blue."""
++    return {ch: int(round(c[ch] + (255 - c[ch]) * f)) for ch in ("red", "green", "blue")}
++
++
+ def load_tx(path):
+     """netsim-tx.csv -> transmit events in the shape of NetSimulyzer node-transmit events."""
+@@ -135,5 +140,6 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
+         busy_until[nxt] = samples[-1][0]
+         nxt = (nxt + 1) % POOL
+-        color = BLACK if st[3] else (e.get("color", GRAY) if data else GRAY)
++        path_color = PATH_COLORS[k % len(PATH_COLORS)]
++        color = BLACK if st[3] else (e.get("color", path_color) if data else light(path_color))
+         ns = int(round(t * 1e9))
+         new_events.append({"color": color, "color-type": "base", "id": tok, "nanoseconds": ns,
+diff --git a/3w-4w/tests/test_netsim_packets.py b/3w-4w/tests/test_netsim_packets.py
+index a8dbde8..d866bc4 100644
+--- a/3w-4w/tests/test_netsim_packets.py
++++ b/3w-4w/tests/test_netsim_packets.py
+@@ -49,4 +49,8 @@ class NetsimPacketsTest(unittest.TestCase):
+         self.assertEqual(tx[0]["color"], nsp.PATH_COLORS[0])
+ 
++    def test_ack_light_path_color(self):
++        self.assertEqual(nsp.light(nsp.PATH_COLORS[0]), {"red": 146, "green": 196, "blue": 222})
++        self.assertEqual(nsp.light(nsp.PATH_COLORS[1]), {"red": 250, "green": 158, "blue": 128})
++
+ 
+ if __name__ == "__main__":
+```
