@@ -142,7 +142,7 @@ NsAckSrvRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iif)
         {
           g_ack.crossLogged[link][j] = true;
           std::ostringstream m;
-          m << "t_app=" << Simulator::Now ().GetSeconds () - g_commStart << " s  first MP_ACK of P"
+          m << BothTimes () << "  first MP_ACK of P"
             << unsigned (j) << " seen on link P" << link << " (server to client)\n";
           g_nsLog->Write (m.str ());
         }
@@ -246,8 +246,25 @@ NetsimCreate (const std::string &netsimFile)
   nsOrch = CreateObject<netsimulyzer::Orchestrator> (netsimFile);
   nsOrch->SetAttribute ("PollMobility", BooleanValue (false));   // positions are fixed
   g_nsLog = CreateObject<netsimulyzer::LogStream> (nsOrch);
-  g_nsLog->SetAttribute ("Name", StringValue ("Link events (app time)"));
+  g_nsLog->SetAttribute ("Name", StringValue ("링크 이벤트"));
   return nsOrch;
+}
+
+std::string
+BothTimes ()
+{
+  double now = Simulator::Now ().GetSeconds ();
+  std::ostringstream m;
+  m << "시뮬레이션 " << now << " s (";
+  if (now < g_commStart)
+    {
+      m << "앱 시작 전)";
+    }
+  else
+    {
+      m << "앱 " << now - g_commStart << " s)";
+    }
+  return m.str ();
 }
 
 void

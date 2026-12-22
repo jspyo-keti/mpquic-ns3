@@ -25,6 +25,8 @@ Ptr<netsimulyzer::XYSeries> NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, 
                                           const netsimulyzer::Color3Value &color);
 // Called by ApplyLinkState: link color, cut state for netsim-tx.csv, event log line.
 void VisualLinkState (uint32_t k, bool cut, const std::string &logLine);
+// "시뮬레이션 8 s (앱 7 s)" for the current time: the viewer clock shows simulation time, files use app time
+std::string BothTimes ();
 
 // NetAnim writer with node names; window in simulation time.
 AnimationInterface *NetAnimSetup (const std::string &file, bool meta, double start, double stop, Ptr<Node> cli,

@@ -22,8 +22,9 @@
 | 8 | ACK 전용 패킷 판별 | `quic-l5-protocol.cc` 259 | MP_ACK도 ACK로 판별 | 일반 ACK만 봄 → MP_ACK만 담은 패킷에도 ACK 전송 (RFC 9000 §13.2.1 위반) | 코드, 실행(로그 집계) |
 | 9 | 소켓 Trace 연결 | `mp-quic-path-manager.cc` 89~94, 139~144 | 경로별 연결 | 경로 0 외 모든 경로를 같은 Trace에 연결, 서버 쪽 경로는 연결 안 됨 | 코드 |
 | 10 | 손실 감지 타이머 재설정 | `quic-socket-base.cc` 2460 | 응답이 없으면 만료 | ACK를 받을 때마다 다시 걸림 → ACK만 오가면 **TLP·RTO가 끝내 울리지 않음** (`ho_fade` 미완료의 주원인) | 코드, 실행(로그 1회, 5-seed 시계열) |
-| 11 | 프레임 종류 검사 | `quic-subheader.cc` 563 | 유효한 프레임만 처리 | `ho_fade` 1회에서 assert로 프로그램 중단 | 실행(1회), 원인 미확인 |
-| 12 | 재현성 | 위치 미확인 | 같은 seed면 같은 결과 | 일부 조건에서 **같은 명령을 반복해도 결과가 달라짐** | 실행(반복), 원인 미확인 |
+| 11 | 재전송 패킷에 ACK 누적 | `quic-socket-tx-buffer.cc` 325·345, `quic-socket-base.cc` 1326 | 재전송 때 ACK는 새로 하나만 | 저장된 패킷에 ACK가 덧붙어 **재전송할 때마다 커짐**(5 B → 40 KB 이상) → `ho_fade` 1회에서 assert로 프로그램 중단 | 코드, 실행(1회). 중단 직전 단계는 추정 |
+| 12 | 초기화되지 않은 OLIA 변수 | `quic-socket-base.h` 139~140 | 같은 seed면 같은 결과 | `m_bytesBeforeLost1/2`가 쓰레기 값으로 시작 → **같은 명령을 반복해도 결과가 달라짐** | 코드, 실행(2개 조건) |
+| 13 | 멈춘 경로가 남은 OLIA 증가량 | `mp-quic-congestion-ops.cc` 240~242, `quic-socket-base.cc` 2385 | 남은 경로의 cwnd가 회복 | 멈춘 경로의 속도가 합계에 남아 증가량이 1 B 미만 → 정수 버림으로 0 → **P1 cwnd가 최소값에 고정** | 코드, 실행(1회) |
 
 ### 실행 확인 조건
 
@@ -375,32 +376,96 @@ cd /tmp && LD_LIBRARY_PATH=/workspace/mpquic/build/lib /workspace/mpquic/build/s
 
 나머지 1회(`wifi5g_ho_fade` BLEST seed 2)는 다르다. 두 경로 모두 in-flight 0인데 4,218 B가 모자란 채 끝났다. 원인 미확인.
 
-## 11. 프레임 종류 검사에서 프로그램 중단
+## 11. 재전송할 때마다 옛 ACK가 쌓여 패킷이 커짐 → 프로그램 중단
 
-`drone_ho_fade` EAT seed 4가 앱 시각 약 12.3 s에 중단됐다(종료 코드 -6). 원인은 확인하지 않았다.
+`drone_ho_fade` EAT seed 4가 앱 시각 약 12.3 s에 중단됐다(종료 코드 -6). 5-seed 280회 중 1회다.
 
 ```
 assert failed. cond="m_frameType >= PADDING and m_frameType <= PATH_ABANDON", file=../src/quic/model/quic-subheader.cc, line=563
 ```
 
-```bash
-mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --maxSimTime=60 --commStart=1.0 \
-  --CcType=1 --BLambda=200 --BVar=0 --SchedulerType=5 --Seed=4
+호출 경로(gdb): `QuicSubheader::Deserialize`(563) ← `QuicL5Protocol::DisgregateRecv`(376) ← `DispatchRecv`(240) ← `QuicSocketBase::ReceivedData`(2828)
+
+### 원인 (코드에서 확인)
+
+```cpp
+// quic-socket-tx-buffer.cc  NextStream0Sequence, NextSequence
+325/345   Ptr<Packet> toRet = outItem->m_packet;      // 보낸 목록에 저장된 패킷과 같은 객체
+// quic-socket-base.cc  SendDataPacket
+1326      p->AddAtEnd (OnSendingAckFrame (pathId));   // 저장된 패킷에도 ACK가 붙음
 ```
 
-## 12. 같은 seed인데 결과가 달라짐
+손실로 판정되면 `Retransmission`이 저장된 패킷을 통째로(옛 ACK 포함) 다시 보낼 목록에 넣고, 보낼 때 새 ACK를 또 붙인다. 그래서 재전송할 때마다 커진다.
 
-drone `ho_mbb_emul` seed 1을 같은 명령(`--maxSimTime=6`, 시각화 끔)으로 6회씩 반복했다.
+서버의 재전송 크기(앱 시각, `--nsLog=quic-info`)
 
-| 스케줄러 | 앱 수신 바이트 (괄호는 횟수) |
-|---|---|
-| EAT | 9,164,503 (4), 9,226,606 (1), 9,163,059 (1) |
-| RR | 9,369,582 (2), 9,434,554, 9,454,790, 9,431,674, 9,389,798 (각 1) |
+| 시각(s) | 재전송할 바이트 | 새 ACK를 붙인 크기 |
+|---|---|---|
+| 6.53127 | 5 | 90 |
+| 6.53224 | 90 | 180 |
+| 6.82285 | 545 | 605 |
+| 7.02776 | 4,642 | 4,681 |
+| 7.10346 | 21,004 | 21,042 |
+| 7.21222 | 40,697 | 40,712 |
 
-- 처음 찾은 계기: `w3-check` seed 1을 시각화를 켜고 다시 돌렸더니 56회 중 이 두 조건만 결과가 달랐다(나머지 54회는 이벤트·시계열·수신 기록이 모두 같음). 시각화를 꺼도 달라지므로 시각화 때문이 아니다.
-- 위 표에서 차이는 앱 수신량 기준 1% 안팎이다. 다른 조건은 반복 횟수가 2회뿐이라 안전하다고 볼 수 없다.
-- 원인은 확인하지 않았다. 추정: 메모리 주소에 따라 달라지는 처리 순서, 또는 초기화되지 않은 변수.
-- 영향: 수정 전·후를 같은 seed로 짝지어 비교할 때 이 차이가 섞인다.
+`m_sentSize`가 4,294,966,089로 찍힌 것도 같은 원인과 맞는다. 더할 때는 ACK가 붙기 전 크기, 뺄 때는 붙은 뒤 크기라서 0 아래로 내려가 32비트가 넘친 값이다.
+
+### 중단까지의 과정 (마지막 단계는 추정)
+
+1. 서버가 앱 7 s대에 1초 동안 P0로 42,492개를 보낸다. 전체 113,811개 중 53,969개가 1,480 B를 넘어 IP 조각으로 나뉜다. 이렇게 많이 보내는 이유는 확인하지 않았다.
+2. 16비트 IP ID가 한 바퀴 돈다. ID 14696은 7.41514 s(1,913 B)와 12.05550 s(47,989 B)에 두 번 쓰였다. 조각 보관 시간은 30 s다.
+3. **추정**: ID가 같은 서로 다른 패킷의 조각이 섞여 조립된다. 잘못된 ACK 프레임에서 정상 블록 목록이 조각 경계(1,480 B) 근처에서 끊기고 다른 목록이 이어진 것은 확인했다. 섞이는 순간을 직접 기록하지는 않았다.
+4. 깨진 위치를 프레임 종류로 읽어 assert에 걸린다.
+
+- 영향: 280회 중 ACK 방향 큐 드롭이 1,000개를 넘은 실행은 이 1회뿐이다. 중단되지 않는 실행에서도 재전송 패킷에 옛 ACK가 섞일 수 있다(코드상 같은 경로, 크기는 재지 않음).
+- 수정안: 보낼 때 저장된 패킷의 복사본을 쓴다(`toRet = outItem->m_packet->Copy ()`, 두 곳).
+
+```bash
+mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --maxSimTime=60 --commStart=1.0 \
+  --CcType=1 --BLambda=200 --BVar=0 --SchedulerType=5 --Seed=4      # 크기 증가만 볼 때는 --maxSimTime=7.3 --nsLog=quic-info
+```
+
+## 12. 초기화되지 않은 OLIA 변수: 같은 seed인데 결과가 달라짐
+
+`QuicSocketState`의 `m_bytesBeforeLost1`, `m_bytesBeforeLost2`(`quic-socket-base.h` 139~140)를 생성자가 초기화하지 않는다. `GetOliaAlpha`(`quic-socket-base.cc` 3364)가 두 값 중 큰 값으로 가장 좋은 경로를 고르므로, 그 경로에서 손실이 두 번 나서 두 값이 모두 바뀔 때까지 메모리에 남아 있던 값이 cwnd에 영향을 준다.
+
+앱 0.026 s의 P1 `m_bytesBeforeLost2`는 실행마다 865072752, 1425430128, 1083274864 등으로 달랐고 P0는 0이었다.
+
+실행 확인: drone `ho_mbb_emul` seed 1, `--maxSimTime=6`, 6회씩. 저장소 밖 복사본에서 P1의 두 값을 0으로 둔 것과 비교했다.
+
+| 스케줄러 | 그대로 실행한 앱 수신 바이트 | 0으로 초기화 |
+|---|---|---|
+| RR | 9,369,582 / 9,389,798 / 9,394,130 / 9,431,674 | 6회 모두 9,457,661 |
+| EAT | 9,163,059 / 9,164,503 / 9,165,947 / 9,246,822 | 6회 모두 8,985,434 |
+
+- 처음 찾은 계기: `w3-check` seed 1을 시각화를 켜고 다시 돌렸더니 56회 중 이 두 조건만 결과가 달랐다. 시각화를 꺼도 달라진다.
+- 차이는 앱 수신량 기준 1% 안팎이다. 다른 조건에서 얼마나 달라지는지는 재지 않았다.
+- 영향: 수정 전·후를 같은 seed로 짝지어 비교할 때 이 차이가 섞인다. OLIA(`CcType=1`)만 이 값을 쓴다.
+- 수정안: 생성자에서 두 값을 0으로 초기화한다. 고치면 OLIA 결과의 숫자가 달라지므로 1~2주차 기준선도 다시 만들어야 한다.
+
+## 13. OLIA: 멈춘 경로가 합계에 남아 남은 경로의 cwnd가 늘지 않음
+
+```cpp
+// quic-socket-base.cc 2385: 모든 서브플로우를 더함. 멈춘 경로도 마지막 cwnd와 RTT로 계산됨
+sum_rate += m_subflows[pid]->GetRate();
+// mp-quic-congestion-ops.cc 240~242
+double increase = (tcbd->m_cWnd/tcbd->m_segmentSize/pow(tcbd->m_lastRtt.Get().GetSeconds(),2))/pow(sum_rate,2)
+                + alpha/(tcbd->m_cWnd/tcbd->m_segmentSize);
+tcbd->m_cWnd += fabs(increase)*tcbd->m_segmentSize;   // cwnd는 정수, 1 B 미만은 버려짐
+```
+
+실행 확인: drone `ho_blackout` RR seed 1(P0는 앱 2.0 s에 단절, 6번 때문에 복구 뒤에도 멈춤)
+
+| 앱 시각(s) | P0 cwnd / RTT (멈춘 값) | P1 cwnd / RTT | 확인된 패킷당 P1 증가량 | P0를 합계에서 빼면 |
+|---|---|---|---|---|
+| 3 | 32,693 B / 12.9 ms | 5,239 B / 51.3 ms | 0.53 B | 487 B |
+| 5~15 | 같음 | 2,920 B / 51.3 ms | 0.36 B | 730 B |
+| 20~50 | 같음 | 2,920 B / 65.1 ms | 0.23 B | 730 B |
+
+- 증가량은 시계열 값으로 위 식을 계산한 것이다(alpha = 0으로 둠). 실제 cwnd도 5 s부터 50 s까지 2,920 B(패킷 2개)에서 움직이지 않는다.
+- 모든 경로를 합하는 것 자체는 OLIA의 정의다. 문제는 멈춘 경로를 빼지 않는 것과 1 B 미만을 버리는 것이 겹친 데 있다.
+- 영향: P0가 끊기면 살아 있는 P1도 느려진다. 6번을 고쳐 P0가 살아나면 줄어들 수 있으나 확인하지 않았다.
+- 수정안: 응답이 없는 경로를 합계에서 빼거나, 1 B 미만 증가분을 모아 두었다가 더한다.
 
 ## 세미나 안건
 
@@ -409,6 +474,7 @@ drone `ho_mbb_emul` seed 1을 같은 명령(`--maxSimTime=6`, 시각화 끔)으�
 3. 8번(ACK 판별)은 한 줄 수정이다. 수정 전·후 비교를 요인 분석 항목에 넣을지 정한다.
 4. 7번(경로 번호)은 ho_mbb에서 경로를 빼는 기능을 넣을 때 함께 고쳐야 한다.
 5. 10번(타이머 재설정)은 완전 단절이 없는 `ho_fade`에서도 절반 이상을 미완료로 만든다. 6번만 고쳐서는 `ho_fade`가 풀리지 않을 수 있으므로 6·8·10번을 함께 논의한다.
-6. 11번(프로그램 중단)은 원인 조사부터 할지, 해당 실행만 제외할지 정한다.
-7. 12번(재현성)은 버그 수정 전·후 비교의 전제라서, 수정에 들어가기 전에 원인을 찾을지 정한다.
-8. 2·5·9번은 지금 실험에 영향이 없거나 실험 프로그램 쪽에서 우회할 수 있다. 기록만 유지한다.
+6. 11번(ACK 누적)은 두 줄 수정이다. 6·10번과 함께 고칠지, 해당 실행만 제외할지 정한다.
+7. 12번(초기화 누락)은 버그 수정 전·후 비교의 전제라서 가장 먼저 고칠지 정한다. 고치면 기준선을 다시 만들어야 한다.
+8. 13번(OLIA 증가량)은 6번을 고친 뒤에도 남는지 보고 정한다.
+9. 2·5·9번은 지금 실험에 영향이 없거나 실험 프로그램 쪽에서 우회할 수 있다. 기록만 유지한다.
