@@ -18,6 +18,8 @@ Metrics come from the summary.csv the program writes (design doc 6.2): completed
 rx_bytes, last_rx_s, avg_thr_mbps, p<k>_rx_bytes, sim_wall_s, plus the run conditions. Row status:
 exit code != 0 -> failed, timeout -> timeout, completed=0 -> incomplete (ok when data_size=0, continuous mode),
 otherwise ok. Every run leaves a row.
+At the end kpi.py writes the logs of the task brief for the whole folder, whatever the scenarios and schedulers:
+baseline-handover.csv (Layer B, all seeds) and layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv (Layer A, seeds 1-3).
 """
 import argparse
 import concurrent.futures as cf
@@ -65,16 +67,16 @@ SCHED_ORDER = [s for s in SCHEDULERS if s != "FixedRatio"]   # "all" = the 7 of 
 # mpquic-sched-lab arguments run_sweep passes (plus --SchedulerType and --Seed). BLambda/BVar (BLEST/ECF
 # parameters) are passed on every run with the week 1-2 values 200 / 0 from scenarios.json defaults.
 PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType",
-                "BLambda", "BVar", "ratio", "ratioMode", "ratioAt"]
+                "BLambda", "BVar", "ratio", "ratioAt"]
 
 COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wall_s", "returncode", "note", "cmd"]
 # summary.csv columns (design doc 6.2). Its "scenario" (the program scenario, e.g. ho_fade) is stored as
 # "ho_scenario" because "scenario" above is the scenarios.json entry name (e.g. wifi5g_ho_fade, resume key).
 # Its scheduler_id/seed must equal the common columns (a mismatch goes into note).
 SUMMARY_COLUMNS = ["profile", "scenario", "scheduler_id", "seed", "ho_start_s", "ho_dur_s", "data_size",
-                   "max_sim_time_s", "comm_start_s", "completed", "fct_s", "rx_bytes", "last_rx_s",
-                   "avg_thr_mbps", "p0_rx_bytes", "p1_rx_bytes", "sim_wall_s",
-                   "p95_pkt_delay_ms", "p99_pkt_delay_ms"]
+                   "max_sim_time_s", "comm_start_s", "fct_s", "avg_thr_mbps", "completed",
+                   "p95_pkt_delay_ms", "p99_pkt_delay_ms", "rx_bytes", "last_rx_s", "p0_rx_bytes", "p1_rx_bytes",
+                   "sim_wall_s"]
 SUMMARY_RENAME = {"scenario": "ho_scenario"}
 COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
                             if c not in ("scheduler_id", "seed")]
@@ -532,6 +534,9 @@ def main():
                   f"wall={r['wall_s']}s", flush=True)
     f.close()
     print(f"[sweep] done in {time.time() - t0:.0f}s: {counts}  -> {csv_path}")
+    import kpi  # needs pandas; imported here so that --list and --dry-run work without it
+    t, n = kpi.write_all(out)
+    print(f"[sweep] Layer B: {out / kpi.LAYER_B_FILE} ({len(t)} runs), Layer A: {out / 'layer_a'} ({n} files)")
     return 0 if counts.get("failed", 0) + counts.get("timeout", 0) == 0 else 1
 
 

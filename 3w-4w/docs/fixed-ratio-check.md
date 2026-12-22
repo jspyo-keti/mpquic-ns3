@@ -1,28 +1,25 @@
 # 고정 비율 스케줄러(ID 7) 검증과 비율 괴리 원인
 
 - 대상: 과업지시서 4절 "ID 7 고정 비율", 3주차 통과 기준 "비율 검증, RTT 비대칭에서 괴리 원인"
-- 실행: 2026-12-22, `none`(핸드오버 없음), FixedRatio, seed 1~5, 130회. 결과 폴더 `results/20261222_w3-ratio_{strict_cc1, strict_cc0, spill_cc1, check}`
+- 실행: 2026-12-22, `none`(핸드오버 없음), FixedRatio, seed 1~5, 혼잡제어 2종, 100회. 결과 폴더 `results/20261222_w3-ratio_{strict_cc1, strict_cc0, check}`
 - 표의 값은 P0 비율(%)이고 seed 5개의 중앙값이다.
 
 ## 결론
 
-1. 스케줄러가 새 데이터를 나눈 비율은 strict 모드의 모든 조건에서 목표와 같다(소수 첫째 자리까지).
+1. 스케줄러가 새 데이터를 나눈 비율은 모든 조건에서 목표와 같다(소수 첫째 자리까지).
 2. 실제 송신 비율은 목표와 다를 수 있다. **주된 원인은 TLP다.** TLP가 스케줄러를 거치지 않고 새 데이터를 보내서, 목표가 0%인 P0에도 약 0.5~0.7 Mb/s가 계속 나간다.
 3. 이 양은 혼잡제어와 거의 무관하게 비슷하다. 그래서 전체 속도가 느릴수록 괴리가 커진다. NewReno는 최대 10.0%p, OLIA는 최대 75.3%p(실행 1회 기준)다.
-4. 창이 찼을 때 다른 경로로 넘기면(spill) 목표 비율은 효과가 없다. 실제 비율은 경로별 cwnd/RTT가 정한다.
+4. 비율을 지키는 대신 속도가 떨어진다. 목표만큼 보내지 못하는 경로가 전체를 기다리게 한다.
 
 ## 동작 방식
 
-| `--ratioMode` | 목표 경로의 창이 찼을 때 | 용도 |
-|---|---|---|
-| `strict`(기본) | 그 경로가 빌 때까지 새 데이터를 보내지 않음 | 비율 검증 |
-| `spill` | 창이 빈 다른 경로로 보냄(목표 0%인 경로는 제외) | 창이 비율을 정한다는 것을 확인 |
+보낼 패킷을 하나씩, 목표보다 가장 덜 받은 경로에 배정한다. 그 경로의 창(cwnd)이 차 있으면 자리가 날 때까지 새 데이터를 보내지 않는다.
 
-계획에서는 spill을 기본으로 권했다. 실제로 돌려 보니 70:30, 50:50, 30:70의 결과가 seed마다 완전히 같아서 strict로 바꿨다.
+창이 찼을 때 다른 경로로 넘기는 방식도 시험했지만, 70:30, 50:50, 30:70의 결과가 seed마다 완전히 같아 목표 비율이 의미가 없었다. 그래서 코드에서 삭제했다(2026-12-22).
 
 ## 결과
 
-### strict: 목표와 실제 송신 비율
+### 목표와 실제 송신 비율
 
 | 목표 P0 | wifi5g OLIA | wifi5g NewReno | drone OLIA | drone NewReno |
 |---|---|---|---|---|
@@ -32,7 +29,7 @@
 | 30 | 43.2 | 30.7 | 57.6 | 31.6 |
 | 0 | 29.1 | 7.7 | 51.5 | 9.3 |
 
-### strict: 앱 수신 속도(Mb/s)와 60초 안에 완료한 실행 수
+### 앱 수신 속도(Mb/s)와 60초 안에 완료한 실행 수
 
 | 목표 P0 | wifi5g OLIA | wifi5g NewReno | drone OLIA | drone NewReno |
 |---|---|---|---|---|
@@ -41,13 +38,6 @@
 | 50 | 3.08 (2/5) | 17.99 (5/5) | 1.88 (0/5) | 9.21 (5/5) |
 | 30 | 2.57 (0/5) | 12.37 (5/5) | 1.71 (0/5) | 6.51 (5/5) |
 | 0 | 2.08 (0/5) | 8.64 (5/5) | 1.34 (0/5) | 5.08 (4/5) |
-
-### spill (OLIA): 목표 70, 50, 30이 모두 같은 결과
-
-| | 실제 송신 비율 | cwnd/RTT로 계산한 비율 |
-|---|---|---|
-| wifi5g | 75.5 | 78.3 |
-| drone | 87.2 | 88.9 |
 
 ## 괴리 원인
 
@@ -68,7 +58,7 @@ TLP는 약 10~20 ms 간격으로 이어진다. TLP로 보낸 패킷이 다시 �
 
 ### 2. RTT와 창의 차이 (확인)
 
-경로가 보낼 수 있는 속도는 cwnd/RTT다. spill의 실제 비율이 이 계산과 1.7~2.8%p 차이로 맞는다. strict에서는 비율 대신 속도가 희생된다. 목표 비율만큼 보내지 못하는 경로가 전체를 기다리게 하기 때문이다.
+경로가 보낼 수 있는 속도는 cwnd/RTT다. RTT가 긴 P1에 많이 배정할수록 전체 속도가 떨어진다(NewReno wifi5g: 70:30은 30.85, 0:100은 8.64 Mb/s). 목표 비율만큼 보내지 못하는 경로가 전체를 기다리게 하기 때문이다.
 
 ### 3. OLIA에서 속도가 크게 떨어짐 (일부 추정)
 
@@ -92,7 +82,7 @@ TLP는 약 10~20 ms 간격으로 이어진다. TLP로 보낸 패킷이 다시 �
 ```bash
 cd /workspace/mpquic/3w-4w
 D=results/<날짜>_w3-ratio
-python3 run_sweep.py --group w3-ratio --schedulers FixedRatio --seeds 1-5 --out ${D}_strict_cc1
-python3 run_sweep.py --group w3-ratio --schedulers FixedRatio --seeds 1-5 --set CcType=0 --out ${D}_strict_cc0
-python3 ratio_check.py ${D}_strict_cc1 ${D}_strict_cc0 --out ${D}_check
+python3 run_sweep.py --group w3-ratio --schedulers FixedRatio --seeds 1-5 --out ${D}_cc1
+python3 run_sweep.py --group w3-ratio --schedulers FixedRatio --seeds 1-5 --set CcType=0 --out ${D}_cc0
+python3 ratio_check.py ${D}_cc1 ${D}_cc0 --out ${D}_check
 ```

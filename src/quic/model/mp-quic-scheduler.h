@@ -43,7 +43,7 @@ public:
       PEEKABOO,
       EAT,              // 5: earliest (estimated) arrival time, N paths (lab)
       MIN_RTT_MULTI,    // 6: lowest RTT among paths with free cwnd, N paths (lab)
-      FIXED_RATIO       // 7: fixed target ratio per path (attributes TargetRatio, RatioStrict), N paths (lab)
+      FIXED_RATIO       // 7: fixed target ratio per path (attribute TargetRatio), N paths (lab)
     } SchedulerType_t;
   
   /**
@@ -72,7 +72,6 @@ public:
   std::string GetTargetRatio () const;
   double GetTargetShare (uint8_t i) const;       //!< target share of path i, 0..1 (0 if not given)
   uint64_t GetRatioAssigned (uint8_t i) const;   //!< packets assigned to path i so far
-  uint64_t GetRatioSpilled (uint8_t i) const;    //!< of those, packets meant for another path whose window was full
 
 private:
   Ptr<QuicSocketBase> m_socket;
@@ -99,10 +98,8 @@ private:
 
   std::string m_ratioText;                  //!< TargetRatio as given
   std::vector <double> m_ratioTarget;       //!< target share per path, sum 1
-  bool m_ratioStrict;                       //!< wait for the target path instead of using another path
   std::vector <uint64_t> m_ratioAssigned;   //!< since the start of the connection (log)
   std::vector <uint64_t> m_ratioBase;       //!< m_ratioAssigned when TargetRatio was last set
-  std::vector <uint64_t> m_ratioSpilled;
 
   uint32_t m_rate;
   uint16_t m_lostPackets;

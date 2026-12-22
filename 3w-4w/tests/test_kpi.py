@@ -9,6 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import kpi  # noqa: E402
+from log_columns import LAYER_A, LAYER_B  # noqa: E402
 
 BLACKOUT = [(0, 0, "init", 25), (0, 1, "init", 15), (2, 0, "blackout_cut", 25), (4, 0, "blackout_recover", 25)]
 MBB = [(0, 0, "init", 25), (0, 1, "init", 1), (2, 1, "mbb_p1_up", 15), (4, 0, "mbb_p0_degrade", 1),
@@ -20,20 +21,17 @@ def events(rows):
 
 
 def series(end, app, p0, p1, tx0=None, tx1=None):
-    """app/p0/p1/tx0/tx1: rate in Mb/s of the bin that ends at t. Cumulative columns as in timeseries.csv."""
+    """app/p0/p1/tx0/tx1: rate in Mb/s of the bin that ends at t."""
     tx0, tx1 = tx0 or p0, tx1 or p1
-    rows, cum = [], dict(app=0.0, r0=0.0, r1=0.0, t0=0.0, t1=0.0)
+    rows, cum = [], dict(app=0.0)
     for i in range(1, int(round(end * 10)) + 1):
         t = i / 10
         b = 1e6 / 8 * 0.1
-        for k, f in (("app", app), ("r0", p0), ("r1", p1), ("t0", tx0), ("t1", tx1)):
-            cum[k] += f(t) * b
+        cum["app"] += app(t) * b
         for k in (0, 1):
-            rows.append(dict(t_app_s=t, path=k, subflow_state=1, cwnd_B=1000, inflight_B=500, srtt_ewma_ms=10.0,
-                             tx_bytes=round(cum["t%d" % k]), rx_bytes=round(cum["r%d" % k]),
-                             rx_rate_mbps=(p0 if k == 0 else p1)(t), app_rx_bytes=round(cum["app"]),
-                             tx_pkts=10 * i, retx_pkts=i if k == 0 else 0, drop_data_pkts=i, qdrop_data_pkts=0,
-                             target_ratio=-1))
+            rows.append(dict(time_s=t, path_id=k, tx_bytes=(tx0 if k == 0 else tx1)(t) * b,
+                             inst_thr_mbps=(p0 if k == 0 else p1)(t), app_rx_bytes_total=round(cum["app"]),
+                             tx_pkts_total=10 * i, retrans_pkts_total=i if k == 0 else 0))
     return pd.DataFrame(rows)
 
 
@@ -104,26 +102,18 @@ class KpiTest(unittest.TestCase):
             self.assertTrue(k["kpi_note"])
 
     def test_old_folder_without_app_column(self):
-        ts = series(12, lambda t: 20, lambda t: 15, lambda t: 5).drop(columns=["app_rx_bytes", "tx_pkts"])
+        ts = series(12, lambda t: 20, lambda t: 15, lambda t: 5).drop(columns=["app_rx_bytes_total", "tx_pkts_total"])
         k = kpi.compute(ts, events(BLACKOUT), row())
         self.assertTrue(pd.isna(k["stall_dur_s"]))
         self.assertTrue(pd.isna(k["retrans_ratio"]))
-        self.assertIn("app_rx_bytes", k["kpi_note"])
+        self.assertIn("app_rx_bytes_total", k["kpi_note"])
         self.assertFalse(pd.isna(k["bad_path_tx_ratio"]))
 
-    def test_layer_a(self):
-        ts = series(5, lambda t: 20, lambda t: 15, lambda t: 5)
-        a = kpi.layer_a(ts, events(BLACKOUT))
-        self.assertEqual(list(a.columns), [
-            "time_s", "path_id", "tx_bytes", "rx_bytes", "inst_thr_mbps", "srtt_ms", "cwnd_bytes", "inflight_bytes",
-            "loss_pkts", "retrans_pkts", "subflow_state", "target_ratio", "actual_ratio", "trigger_event"])
-        ev = a[a.trigger_event.ne("")]
-        self.assertEqual(list(zip(ev.time_s, ev.path_id, ev.trigger_event)),
-                         [(0.1, 0, "init"), (0.1, 1, "init"), (2.1, 0, "blackout_cut"), (4.1, 0, "blackout_recover")])
-        p0 = a[a.path_id.eq(0)]
-        self.assertEqual(p0.loss_pkts.tolist(), [1] * 50)          # per interval, not cumulative
-        self.assertAlmostEqual(p0.actual_ratio.iloc[3], 0.75, places=4)
-        self.assertTrue(p0.target_ratio.isna().all())
+    def test_none_and_ho_long_notes(self):
+        ts = series(12, lambda t: 20, lambda t: 15, lambda t: 5)
+        long = events(BLACKOUT[:2] + [(5, 0, "long_p0_degrade", 4)])
+        self.assertIn("no KPI window", kpi.compute(ts, long, row(ho_scenario="ho_long"))["kpi_note"])
+        self.assertEqual(kpi.compute(ts, events(BLACKOUT[:2]), row(ho_scenario="none"))["kpi_note"], "")
 
     def test_run_folder(self):
         with tempfile.TemporaryDirectory() as d:
@@ -131,12 +121,18 @@ class KpiTest(unittest.TestCase):
             pd.DataFrame([row(), row(seed=2, status="failed")]).to_csv(d / "runs.csv", index=False)
             r = d / "raw" / "wifi5g_ho_blackout__RR__s1"
             r.mkdir(parents=True)
-            series(12, lambda t: 20, lambda t: 15, lambda t: 5).to_csv(r / "timeseries.csv", index=False)
+            ts = series(12, lambda t: 20, lambda t: 15, lambda t: 5)
+            for c in LAYER_A:
+                ts[c] = ts.get(c, 0)
+            ts.to_csv(r / "timeseries.csv", index=False)
             events(BLACKOUT).to_csv(r / "events.csv", index=False)
-            t = kpi.compute_all(d)
+            self.assertEqual(kpi.write_all(d, [1, 2, 3])[1], 1)
+            t = pd.read_csv(d / "baseline-handover.csv")
             self.assertEqual(len(t), 2)
-            self.assertEqual(kpi.export_layer_a(d, [1, 2, 3]), 1)
-            self.assertTrue((d / "layer_a" / "ts_wifi5g_ho_blackout_RR_seed1.csv").exists())
+            self.assertEqual(list(t.columns), ["scenario", "profile", "ho_scenario", "scheduler", "seed", "status"]
+                             + LAYER_B + ["kpi_note"])
+            a = pd.read_csv(d / "layer_a" / "ts_wifi5g_ho_blackout_RR_seed1.csv")
+            self.assertEqual(list(a.columns), LAYER_A)
 
 
 if __name__ == "__main__":

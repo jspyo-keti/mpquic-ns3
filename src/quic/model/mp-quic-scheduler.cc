@@ -24,13 +24,11 @@
 #include "ns3/log.h"
 #include "ns3/uinteger.h"
 #include "ns3/double.h"
-#include "ns3/boolean.h"
 #include "ns3/trace-source-accessor.h"
 #include "ns3/nstime.h"
 #include "quic-stream.h"
 #include "ns3/node.h"
 #include "ns3/string.h"
-#include "ns3/boolean.h"
 
 #include <algorithm>
 #include <iostream>
@@ -92,12 +90,6 @@ MpQuicScheduler::GetTypeId (void)
                    StringValue ("50:50"),
                    MakeStringAccessor (&MpQuicScheduler::SetTargetRatio, &MpQuicScheduler::GetTargetRatio),
                    MakeStringChecker ())
-    .AddAttribute ("RatioStrict",
-                   "FIXED_RATIO: true = wait while the window of the target path is full, "
-                   "false = send on another path that has a free window",
-                   BooleanValue (true),
-                   MakeBooleanAccessor (&MpQuicScheduler::m_ratioStrict),
-                   MakeBooleanChecker ())
      
   ;
   return tid;
@@ -736,16 +728,9 @@ MpQuicScheduler::GetRatioAssigned (uint8_t i) const
   return i < m_ratioAssigned.size () ? m_ratioAssigned[i] : 0;
 }
 
-uint64_t
-MpQuicScheduler::GetRatioSpilled (uint8_t i) const
-{
-  return i < m_ratioSpilled.size () ? m_ratioSpilled[i] : 0;
-}
-
 /* Assigns the packets that can leave now one by one to the path that is furthest behind its
- * target share. If the window of that path is full: RatioStrict stops here (nothing more is
- * sent until the window opens), otherwise the packet goes to the path with a free window that
- * is furthest behind (counted in m_ratioSpilled). Paths with target 0 never get new data.
+ * target share. If the window of that path is full, nothing more is sent until it opens, so
+ * the assigned share stays at the target. Paths with target 0 never get new data.
  * TLP/RTO probes and retransmissions do not pass through the scheduler. */
 std::vector<double>
 MpQuicScheduler::FixedRatio ()
@@ -766,7 +751,6 @@ MpQuicScheduler::FixedRatio ()
   if (m_ratioAssigned.size () < n)
     {
       m_ratioAssigned.resize (n, 0);
-      m_ratioSpilled.resize (n, 0);
       m_ratioBase.resize (n, 0);
     }
 
@@ -780,13 +764,13 @@ MpQuicScheduler::FixedRatio ()
       total += m_ratioAssigned[j] - m_ratioBase[j];
     }
 
-  // furthest behind its target among paths with target > 0 (and a free window if needRoom)
-  auto pick = [&] (bool needRoom) {
+  // furthest behind its target among paths with target > 0
+  auto pick = [&] () {
     int best = -1;
     double bestLag = 0;
     for (uint32_t j = 0; j < n; j++)
       {
-        if (m_ratioTarget[j] <= 0 || (needRoom && now[j] >= room[j]))
+        if (m_ratioTarget[j] <= 0)
           {
             continue;
           }
@@ -802,16 +786,8 @@ MpQuicScheduler::FixedRatio ()
 
   for (int64_t left = (int64_t) (appSize / mss); left > 0; left--)
     {
-      int j = pick (false);
-      if (j >= 0 && now[j] >= room[j])
-        {
-          j = m_ratioStrict ? -1 : pick (true);
-          if (j >= 0)
-            {
-              m_ratioSpilled[j]++;
-            }
-        }
-      if (j < 0)
+      int j = pick ();
+      if (j < 0 || now[j] >= room[j])
         {
           break;
         }

@@ -1,6 +1,7 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 #include "link-state.h"
 #include "visual.h"
+#include "timeseries.h"
 
 double g_commStart = 1.0;
 static std::vector<PathLinks> g_paths;
@@ -87,6 +88,7 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
   double tApp = std::max (0.0, Simulator::Now ().GetSeconds () - g_commStart);
   g_events << tApp << "," << k << "," << label << "," << s.rateMbps << "," << s.delayMs
            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
+  TimeseriesEvent (k, tApp, label);       // trigger_event column
   std::ostringstream m;
   m << "t_app=" << tApp << " s  P" << k << " " << label << ": " << s.rateMbps << " Mbps, "
     << s.delayMs << " ms, loss " << s.loss << (s.cut ? ", CUT" : "") << "\n";

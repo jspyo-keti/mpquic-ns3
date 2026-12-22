@@ -11,7 +11,7 @@ Writes <run>/plots/:
   04_last_rx.png        app time of the last byte the application received (when a stalled run stopped)
   05_path_share.png     share of P0 and P1 in the IP bytes at the server, pK / (p0 + p1), median
   06_fct_vs_none.png    fct minus the fct of "none" with the same scheduler and seed (both completed)
-  07_stall.png 08_switch.png 09_bad_path.png   KPIs of <run>/kpi.csv (python3 kpi.py <run> first), handover
+  07_stall.png 08_switch.png 09_bad_path.png   KPIs of <run>/baseline-handover.csv (python3 kpi.py <run>), handover
                         entries only; a dot = one seed with a value
   timeseries/<entry>_<variable>.png   one panel per scheduler; line = median over the seeds, band =
                         min..max; P0 solid blue, P1 dashed red; gray = path cut, orange = degraded
@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from log_columns import read_timeseries  # noqa: E402
 from plot_timeseries import LW, PATH_COLOR, PATH_STYLE, shade_events  # noqa: E402
 
 ORDER = ["RR", "MinRTT", "BLEST", "ECF", "Peekaboo", "EAT", "MinRTT-multi"]
@@ -36,10 +37,10 @@ COLOR = {"RR": "green", "MinRTT": "red", "BLEST": "blue", "ECF": "c", "Peekaboo"
 KPI_CHARTS = [("stall_dur_s", "s", "Application stall after the event", "07_stall.png"),
               ("switch_time_s", "s", "Time until P1 carries 80% of its link rate (runs that reach it)", "08_switch.png"),
               ("bad_path_tx_ratio", "P0 share of sent bytes", "Bytes sent on P0 in its bad period", "09_bad_path.png")]
-TS_VARS = [("rx_rate", "rx_rate_mbps", 1, "Mb/s", "Received per interval, data direction"),
-           ("cwnd", "cwnd_B", 1e-3, "KB", "Congestion window"),
-           ("inflight", "inflight_B", 1e-3, "KB", "Bytes in flight"),
-           ("srtt_ewma", "srtt_ewma_ms", 1, "ms", "SRTT recomputed as EWMA of RTT samples")]
+TS_VARS = [("rx_rate", "inst_thr_mbps", 1, "Mb/s", "Received per interval, data direction"),
+           ("cwnd", "cwnd_bytes", 1e-3, "KB", "Congestion window"),
+           ("inflight", "inflight_bytes", 1e-3, "KB", "Bytes in flight"),
+           ("srtt", "srtt_ms", 1, "ms", "SRTT recomputed as EWMA of RTT samples")]
 KEY = ["scenario", "scheduler", "seed"]
 
 
@@ -179,11 +180,11 @@ def load_ts(raw, entry, sched, seeds):
     for seed in seeds:
         p = raw / ("%s__%s__s%d" % (entry, sched, seed)) / "timeseries.csv"
         if p.exists():
-            parts.append(pd.read_csv(p).assign(seed=seed))
+            parts.append(read_timeseries(p).assign(seed=seed))
     if not parts:
         return None
     ts = pd.concat(parts, ignore_index=True)
-    ts["t"] = ts["t_app_s"].round(3)
+    ts["t"] = ts["time_s"].round(3)
     return ts
 
 
@@ -200,7 +201,7 @@ def ts_figs(raw, entry, scheds, seeds, tmax, out):
         for ax, s in zip(axes.flat, scheds):
             shade_events(ax, ev, tmax)
             if data[s] is not None:
-                for k, g in data[s].groupby("path"):
+                for k, g in data[s].groupby("path_id"):
                     q = (g.groupby("t")[col].agg(["median", "min", "max"]) * scale).loc[:tmax]
                     ax.fill_between(q.index, q["min"], q["max"], color=PATH_COLOR.get(k, "k"), alpha=0.15, lw=0)
                     ax.plot(q.index, q["median"], color=PATH_COLOR.get(k, "k"), ls=PATH_STYLE.get(k, "-"), lw=LW,
@@ -267,9 +268,9 @@ def main():
     if fade:
         bars(d, fade, scheds, "fct_vs_none", "s", "fct - fct(none)\nsame scheduler and seed, both completed",
              out / "06_fct_vs_none.png", zero_line=True)
-    if (run / "kpi.csv").exists():
+    if (run / "baseline-handover.csv").exists():
         k = d[KEY + ["profile", "ho_scenario", "done"]].merge(
-            pd.read_csv(run / "kpi.csv")[KEY + [c for c, *_ in KPI_CHARTS]], on=KEY, how="left")
+            pd.read_csv(run / "baseline-handover.csv")[KEY + [c for c, *_ in KPI_CHARTS]], on=KEY, how="left")
         ho = [e for e in entries if not k.loc[k["scenario"].eq(e), "ho_scenario"].eq("none").all()]
         for col, ylabel, title, name in KPI_CHARTS if ho else []:
             bars(k, ho, scheds, col, ylabel, "%s (bar = median, dots = %s)" % (title, n), out / name)

@@ -3,7 +3,8 @@
 
   python3 kpi.py results/<YYYYMMDD>_w3_handover [--layer-a-seeds 1-3]
 
-Writes <run>/kpi.csv (one row per run), <run>/kpi_summary.md (medians per scenario entry x scheduler) and
+run_sweep.py calls this at the end of every sweep. Column names and order: log_columns.py.
+Writes <run>/baseline-handover.csv (one row per run), <run>/kpi_summary.md (medians per scenario entry x scheduler) and
 <run>/layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv for the given seeds.
 
 Windows come from events.csv (app time, plan/w3-remaining-plan.md Task 2): t_ev event, bad_end end of the bad
@@ -25,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from log_columns import LAYER_A, LAYER_B, interval, read_timeseries
 from run_sweep import SCHEDULERS, parse_seeds
 
 STALL_FRACTION = 0.1
@@ -38,11 +40,7 @@ EVENT_LABELS = {"fade_stage0": "fade_recover", "blackout_cut": "blackout_recover
 
 EVENT_KPIS = ["stall_dur_s", "min_thr_mbps", "switch_time_s", "reentry_time_s", "bad_path_tx_ratio"]
 ID_COLUMNS = ["scenario", "profile", "ho_scenario", "scheduler", "seed", "status"]
-KPI_COLUMNS = ["completed", "fct_s", "avg_thr_mbps"] + EVENT_KPIS + ["retrans_ratio", "p95_pkt_delay_ms",
-                                                                    "p99_pkt_delay_ms"]
-LAYER_A_COLUMNS = ["time_s", "path_id", "tx_bytes", "rx_bytes", "inst_thr_mbps", "srtt_ms", "cwnd_bytes",
-                   "inflight_bytes", "loss_pkts", "retrans_pkts", "subflow_state", "target_ratio", "actual_ratio",
-                   "trigger_event"]
+LAYER_B_FILE = "baseline-handover.csv"
 
 
 def windows(events):
@@ -61,15 +59,15 @@ def windows(events):
 
 def per_interval(ts):
     """timeseries.csv -> (interval, table indexed by bin number: app rate, rx rate and sent bytes per path)."""
-    dt = round(float(np.median(np.diff(np.sort(ts["t_app_s"].unique())))), 6)
-    t = ts.assign(bin=(ts["t_app_s"] / dt).round().astype(int))
+    dt = interval(ts)
+    t = ts.assign(bin=(ts["time_s"] / dt).round().astype(int))
     out = pd.DataFrame(index=sorted(t["bin"].unique()))
     for k in (0, 1):
-        g = t[t["path"].eq(k)].set_index("bin")
-        out["rx%d" % k] = g["rx_rate_mbps"]
-        out["tx%d" % k] = g["tx_bytes"].diff().fillna(g["tx_bytes"])
-    if "app_rx_bytes" in t:
-        a = t.drop_duplicates("bin").set_index("bin")["app_rx_bytes"]
+        g = t[t["path_id"].eq(k)].set_index("bin")
+        out["rx%d" % k] = g["inst_thr_mbps"]
+        out["tx%d" % k] = g["tx_bytes"]
+    if "app_rx_bytes_total" in t:
+        a = t.drop_duplicates("bin").set_index("bin")["app_rx_bytes_total"]
         out["app"] = a.diff().fillna(a) * 8 / dt / 1e6
     return dt, out.fillna(0.0)
 
@@ -91,7 +89,7 @@ def num(v):
 
 def compute(ts, events, row):
     """KPIs of one run (runs.csv row as dict); ts/events None = file missing."""
-    out = {c: num(row.get(c, np.nan)) for c in KPI_COLUMNS}
+    out = {c: num(row.get(c, np.nan)) for c in LAYER_B}
     notes = []
 
     def done():
@@ -101,12 +99,14 @@ def compute(ts, events, row):
     if ts is None or ts.empty or events is None:
         notes.append("no time series")
         return done()
-    if {"tx_pkts", "retx_pkts"} <= set(ts.columns):
-        last = ts.groupby("path")[["tx_pkts", "retx_pkts"]].last().sum()
-        if last["tx_pkts"] > 0:
-            out["retrans_ratio"] = last["retx_pkts"] / last["tx_pkts"]
+    if {"tx_pkts_total", "retrans_pkts_total"} <= set(ts.columns):
+        last = ts.groupby("path_id")[["tx_pkts_total", "retrans_pkts_total"]].last().sum()
+        if last["tx_pkts_total"] > 0:
+            out["retrans_ratio"] = last["retrans_pkts_total"] / last["tx_pkts_total"]
     w = windows(events)
     if w is None:
+        if row.get("ho_scenario") != "none":
+            notes.append("no KPI window defined for %s" % row.get("ho_scenario"))
         return done()
 
     dt, b = per_interval(ts)
@@ -131,7 +131,7 @@ def compute(ts, events, row):
         else:
             notes.append("no application data in the 1 s before the event")
     else:
-        notes.append("no app_rx_bytes column (run made before 2026-12-22)")
+        notes.append("no app_rx_bytes_total column (run made before 2026-12-22)")
     normal_p1 = events.loc[events["path"].eq(1), "rate_mbps"].max()
     out["switch_time_s"] = first_hold(seen["rx1"], REACH_FRACTION * normal_p1, dt)
     before = (ref["rx0"] + ref["rx1"]).mean()
@@ -145,31 +145,6 @@ def compute(ts, events, row):
     return done()
 
 
-def layer_a(ts, events):
-    """timeseries.csv + events.csv -> Layer A table: bytes and packets per interval, event in its first bin."""
-    ts = ts.sort_values(["t_app_s", "path"]).reset_index(drop=True)
-    dt = float(np.median(np.diff(np.sort(ts["t_app_s"].unique()))))
-    bins = (ts["t_app_s"] / dt).round().astype(int)
-
-    def step(col):
-        return ts.groupby("path")[col].diff().fillna(ts[col]).astype("int64")
-
-    tx = step("tx_bytes")
-    total = tx.groupby(bins).transform("sum")
-    names = {}
-    for r in events.itertuples():
-        names.setdefault((int(np.floor(r.t_app_s / dt + 1e-6)) + 1, r.path), []).append(r.label)
-    target = ts["target_ratio"] if "target_ratio" in ts else pd.Series(-1.0, index=ts.index)
-    out = pd.DataFrame({
-        "time_s": ts["t_app_s"].round(6), "path_id": ts["path"], "tx_bytes": tx, "rx_bytes": step("rx_bytes"),
-        "inst_thr_mbps": ts["rx_rate_mbps"], "srtt_ms": ts["srtt_ewma_ms"], "cwnd_bytes": ts["cwnd_B"],
-        "inflight_bytes": ts["inflight_B"], "loss_pkts": step("drop_data_pkts") + step("qdrop_data_pkts"),
-        "retrans_pkts": step("retx_pkts"), "subflow_state": ts["subflow_state"],
-        "target_ratio": target.where(target >= 0), "actual_ratio": (tx / total.where(total > 0)).round(4),
-        "trigger_event": [";".join(names.get((b, p), [])) for b, p in zip(bins, ts["path"])]})
-    return out[LAYER_A_COLUMNS]
-
-
 def load_runs(run_dir):
     """runs.csv in scenario, scheduler id, seed order (the file is in completion order)."""
     d = pd.read_csv(Path(run_dir) / "runs.csv").drop_duplicates(["scenario", "scheduler", "seed"], keep="last")
@@ -179,10 +154,10 @@ def load_runs(run_dir):
 def read_raw(run_dir, r):
     raw = Path(run_dir) / "raw" / ("%s__%s__s%d" % (r["scenario"], r["scheduler"], r["seed"]))
     out = []
-    for name in ("timeseries.csv", "events.csv"):
+    for name, read in (("timeseries.csv", read_timeseries), ("events.csv", pd.read_csv)):
         p = raw / name
         try:
-            out.append(pd.read_csv(p) if p.exists() else None)
+            out.append(read(p) if p.exists() else None)
         except pd.errors.EmptyDataError:
             out.append(None)
     return out
@@ -193,7 +168,7 @@ def compute_all(run_dir):
     for r in load_runs(run_dir).to_dict("records"):
         ts, ev = read_raw(run_dir, r)
         rows.append({**{c: r.get(c, "") for c in ID_COLUMNS}, **compute(ts, ev, r)})
-    return pd.DataFrame(rows)[ID_COLUMNS + KPI_COLUMNS + ["kpi_note"]]
+    return pd.DataFrame(rows)[ID_COLUMNS + LAYER_B + ["kpi_note"]]
 
 
 def export_layer_a(run_dir, seeds):
@@ -209,7 +184,7 @@ def export_layer_a(run_dir, seeds):
         out.mkdir(exist_ok=True)
         entry = r["scenario"] if str(r["scenario"]).startswith("%s_" % r["profile"]) else "%s_%s" % (
             r["profile"], r["scenario"])
-        layer_a(ts, ev).to_csv(out / ("ts_%s_%s_seed%d.csv" % (entry, r["scheduler"], r["seed"])), index=False)
+        ts[LAYER_A].to_csv(out / ("ts_%s_%s_seed%d.csv" % (entry, r["scheduler"], r["seed"])), index=False)
         n += 1
     return n
 
@@ -230,17 +205,23 @@ def write_md(t, path):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def write_all(run_dir, layer_a_seeds=(1, 2, 3)):
+    """Both layers of one result folder -> (Layer B table, number of Layer A files)."""
+    run = Path(run_dir)
+    t = compute_all(run)
+    t.to_csv(run / LAYER_B_FILE, index=False)
+    write_md(t, run / "kpi_summary.md")
+    return t, export_layer_a(run, layer_a_seeds)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir")
     ap.add_argument("--layer-a-seeds", default="1-3", help="seeds with Layer A files (default 1-3)")
     a = ap.parse_args()
     run = Path(a.run_dir)
-    t = compute_all(run)
-    t.to_csv(run / "kpi.csv", index=False)
-    write_md(t, run / "kpi_summary.md")
-    n = export_layer_a(run, parse_seeds(a.layer_a_seeds))
-    print("%d runs -> %s, %s; %d Layer A files in %s" % (len(t), run / "kpi.csv", run / "kpi_summary.md", n,
+    t, n = write_all(run, parse_seeds(a.layer_a_seeds))
+    print("%d runs -> %s, %s; %d Layer A files in %s" % (len(t), run / LAYER_B_FILE, run / "kpi_summary.md", n,
                                                        run / "layer_a"))
     for note, c in t.loc[t["kpi_note"].ne(""), "kpi_note"].value_counts().items():
         print("  %4d x %s" % (c, note))
