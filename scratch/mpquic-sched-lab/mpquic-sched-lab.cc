@@ -108,7 +108,6 @@ main (int argc, char *argv[])
   double commStart = 1.0;
   int schedulerType = MpQuicScheduler::ROUND_ROBIN;
   std::string ratio = "50:50";       // FixedRatio (SchedulerType 7) target P0:P1
-  std::string ratioMode = "strict";  // FixedRatio when the window of the target path is full
   std::string ratioAt = "";          // FixedRatio target changes, app time=ratio
   int seed = 1;
   int ccType = QuicSocketBase::OLIA;
@@ -140,8 +139,6 @@ main (int argc, char *argv[])
   cmd.AddValue ("commStart", "client app start, simulation time (s) = app time 0", commStart);
   cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo, 5 - EAT, 6 - MinRTT-multi, 7 - FixedRatio)", schedulerType);
   cmd.AddValue ("ratio", "SchedulerType 7: target share of new data per path, e.g. 70:30", ratio);
-  cmd.AddValue ("ratioMode", "SchedulerType 7, target path window full: strict (wait) | spill (use another path; "
-                "with a bulk backlog this fills every window, so the ratio has no effect)", ratioMode);
   cmd.AddValue ("ratioAt", "SchedulerType 7: target changes at app times, e.g. 2.0=0:100,4.0=70:30", ratioAt);
   cmd.AddValue ("Seed", "RNG seed", seed);
   cmd.AddValue ("CcType", "congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
@@ -208,10 +205,6 @@ main (int argc, char *argv[])
     {
       NS_FATAL_ERROR ("--netsimInterval must be > 0");
     }
-  if (ratioMode != "spill" && ratioMode != "strict")
-    {
-      NS_FATAL_ERROR ("Unknown --ratioMode '" << ratioMode << "' (expected spill | strict)");
-    }
   if (std::count (ratio.begin (), ratio.end (), ':') + 1 != static_cast<long> (spec.size ()))
     {
       NS_FATAL_ERROR ("--ratio '" << ratio << "': expected " << spec.size () << " values, e.g. 70:30");
@@ -255,7 +248,6 @@ main (int argc, char *argv[])
   Config::SetDefault ("ns3::QuicL4Protocol::SocketType", TypeIdValue (ccTypeId));
   Config::SetDefault ("ns3::MpQuicScheduler::SchedulerType", IntegerValue (schedulerType));
   Config::SetDefault ("ns3::MpQuicScheduler::TargetRatio", StringValue (ratio));
-  Config::SetDefault ("ns3::MpQuicScheduler::RatioStrict", BooleanValue (ratioMode == "strict"));
   Config::SetDefault ("ns3::MpQuicScheduler::BlestVar", UintegerValue (bVar));
   Config::SetDefault ("ns3::MpQuicScheduler::BlestLambda", UintegerValue (bLambda));
   Config::SetDefault ("ns3::MpQuicScheduler::MabRate", UintegerValue (mrate));
@@ -372,6 +364,7 @@ main (int argc, char *argv[])
   Simulator::Stop (Seconds (stopTime));
   Simulator::Run ();
   double simEnd = Simulator::Now ().GetSeconds ();
+  TimeseriesLastSample ();
 
   // Per-path server-side bytes from data-direction flows.
   monitor->CheckForLostPackets ();
@@ -406,30 +399,19 @@ main (int argc, char *argv[])
   std::ofstream sum ((outPrefix + "/summary.csv").c_str ());
   sum << std::setprecision (9);
   sum << "profile,scenario,scheduler_id,seed,ho_start_s,ho_dur_s,data_size,max_sim_time_s,comm_start_s,"
-         "completed,fct_s,rx_bytes,last_rx_s,avg_thr_mbps";
+         "fct_s,avg_thr_mbps,completed,p95_pkt_delay_ms,p99_pkt_delay_ms,rx_bytes,last_rx_s";
   for (uint32_t k = 0; k < paths.size (); ++k)
     {
       sum << ",p" << k << "_rx_bytes";
     }
-  sum << ",sim_wall_s,p95_pkt_delay_ms,p99_pkt_delay_ms" << std::endl;
+  sum << ",sim_wall_s" << std::endl;
   sum << profile << "," << scenario << "," << schedulerType << "," << seed << ","
-      << hoStart << "," << hoDur << "," << g_dataSize << "," << maxSimTime << "," << commStart << ","
-      << (g_completed ? 1 : 0) << ",";
+      << hoStart << "," << hoDur << "," << g_dataSize << "," << maxSimTime << "," << commStart << ",";
   if (g_completed)
     {
       sum << g_fctApp;
     }
-  sum << "," << g_rxBytes << ",";
-  if (g_lastRxApp >= 0)
-    {
-      sum << g_lastRxApp;
-    }
-  sum << "," << avgThr;
-  for (uint32_t k = 0; k < paths.size (); ++k)
-    {
-      sum << "," << pathRx[k];
-    }
-  sum << "," << simWall;
+  sum << "," << avgThr << "," << (g_completed ? 1 : 0);
   for (double pct : {95.0, 99.0})
     {
       double ms = TimeseriesDelayPct (pct);   // < 0: no data packet measured (or --tsLog=0)
@@ -439,7 +421,16 @@ main (int argc, char *argv[])
           sum << ms;
         }
     }
-  sum << std::endl;
+  sum << "," << g_rxBytes << ",";
+  if (g_lastRxApp >= 0)
+    {
+      sum << g_lastRxApp;
+    }
+  for (uint32_t k = 0; k < paths.size (); ++k)
+    {
+      sum << "," << pathRx[k];
+    }
+  sum << "," << simWall << std::endl;
   sum.close ();
 
   std::cout << "mpquic-sched-lab: profile=" << profile << " scenario=" << scenario

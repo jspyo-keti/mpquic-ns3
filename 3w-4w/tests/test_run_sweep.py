@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_sweep  # noqa: E402
+from log_columns import LAYER_B  # noqa: E402
 
 HEADER = ("profile,scenario,scheduler_id,seed,ho_start_s,ho_dur_s,data_size,max_sim_time_s,comm_start_s,"
           "completed,fct_s,rx_bytes,last_rx_s,avg_thr_mbps,p0_rx_bytes,p1_rx_bytes,sim_wall_s")
@@ -126,8 +127,10 @@ class ArgsAndGroupsTest(unittest.TestCase):
         self.assertEqual(self.scen["wifi5g_r_ho_blackout"]["params"]["scenario"], "ho_blackout")
 
     def test_delay_columns(self):
-        # new summary columns are last, so a folder made before them keeps its column order
-        self.assertEqual(run_sweep.COLUMNS[-2:], ["p95_pkt_delay_ms", "p99_pkt_delay_ms"])
+        # result columns in the order of the task brief (log_columns.LAYER_B)
+        c = [x for x in run_sweep.COLUMNS if x in LAYER_B]
+        self.assertEqual(c, ["fct_s", "avg_thr_mbps", "completed", "p95_pkt_delay_ms", "p99_pkt_delay_ms"])
+        self.assertNotIn("ratioMode", run_sweep.PROGRAM_ARGS)
 
     def test_resume_keeps_old_header(self):
         with tempfile.TemporaryDirectory() as d:

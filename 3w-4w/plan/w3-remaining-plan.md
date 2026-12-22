@@ -103,7 +103,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 2: `kpi.py` (Layer B)와 Layer A 파일
 
-> **완료 (2026-12-22).** `reentry_time_s`는 이벤트 직전 속도가 낮은 실행에서 앱이 멈춰 있어도 0에 가깝게 나올 수 있다. 정의는 그대로 두고 세미나 안건으로 넘긴다.
+> **완료 (2026-12-22).** 같은 날 열 이름과 순서를 지시서에 맞췄다: Layer A는 `timeseries.csv` 앞 14열, Layer B는 `baseline-handover.csv`(이전 `kpi.csv`), 둘 다 `run_sweep.py`가 자동 생성. `reentry_time_s`는 이벤트 직전 속도가 낮은 실행에서 앱이 멈춰 있어도 0에 가깝게 나올 수 있다. 정의는 그대로 두고 세미나 안건으로 넘긴다.
 
 **Files:**
 - Create: `3w-4w/kpi.py`, `3w-4w/tests/test_kpi.py`
@@ -154,7 +154,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 3: 스케줄러 ID 7 `FIXED_RATIO`
 
-> **완료 (2026-12-22).** 계획과 달라진 점: 기본 동작을 '다른 경로로 넘김'(B안)에서 '기다림'(C안, `--ratioMode=strict`)으로 바꿨다. B안은 목표 비율이 결과에 전혀 반영되지 않았다. B안은 `--ratioMode=spill`로 남겼고, 열 이름은 `sched_spill_pkts`다. 결과는 `docs/fixed-ratio-check.md`.
+> **완료 (2026-12-22).** 계획과 달라진 점: 기본 동작을 '다른 경로로 넘김'(B안)에서 '기다림'(C안)으로 바꿨다. B안은 목표 비율이 결과에 전혀 반영되지 않아 코드에서 삭제했다. 결과는 `docs/fixed-ratio-check.md`.
 
 **Files:**
 - Modify: `src/quic/model/mp-quic-scheduler.h`, `.cc`(enum, switch, 새 함수, 속성만)

@@ -21,8 +21,9 @@
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
-| `kpi.py` | sweep 결과 폴더에서 핸드오버 KPI(`kpi.csv`, `kpi_summary.md`)와 Layer A 시계열(`layer_a/`) 계산 |
+| `kpi.py` | sweep 결과 폴더에서 핸드오버 KPI(Layer B `baseline-handover.csv`, `kpi_summary.md`)와 Layer A 시계열(`layer_a/`) 계산 |
 | `plot_3panel.py` | 1회 실행의 3단 그림: 수신 속도, SRTT·cwnd, 누적 수신 바이트 |
+| `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
@@ -57,11 +58,25 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - 기본값(`maxSimTime` 60)으로 1회에 20~90초 걸린다(아래 표). 짧게 확인할 때는 `--dataSize=2000000 --maxSimTime=10`(3초 안팎).
 - `python3 run_sweep.py --list`로 시나리오·그룹·스케줄러 목록, `--dry-run`으로 실행할 명령만 볼 수 있다.
 
-### 시계열 (`timeseries.csv`)
+### 로그: 과업지시서 4.2의 두 계층
 
-- 실행마다 경로별 cwnd, ssthresh, in-flight, RTT 표본, 코드 SRTT와 EWMA SRTT, 혼잡 상태, TLP·RTO 횟수, 손실 감지 타이머 상태, 송·수신 바이트, 재전송 바이트, 병목 드롭을 0.1 s마다 기록한다(`--tsInterval`, `--tsLog=0`이면 끔). 열 설명은 `CHANGES.md`의 "시계열 추적".
-- `--netsim`이면 NetSimulyzer 그래프 21개(변수마다 하나 20개 + SRTT code·EWMA 비교 1개), `--anim`이면 NetAnim 노드 카운터 20개(Stats 탭)로도 볼 수 있다.
-- 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장, SRTT 비교 포함)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
+어떤 시나리오와 스케줄러로 돌려도 열 이름과 순서가 같다. 정의는 `log_columns.py` 한 곳에 있다.
+
+| 계층 | 파일 | 만드는 곳 | 열 |
+|---|---|---|---|
+| A (100 ms 시계열) | 실행 폴더의 `timeseries.csv` 앞 14열 | `mpquic-sched-lab` | `time_s, path_id, tx_bytes, rx_bytes, inst_thr_mbps, srtt_ms, cwnd_bytes, inflight_bytes, loss_pkts, retrans_pkts, subflow_state, target_ratio, actual_ratio, trigger_event` |
+| A (대표 seed 1~3) | `layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv` | `run_sweep.py`가 끝날 때 자동 | 위 14열만 |
+| B (전체 seed) | `baseline-handover.csv` | `run_sweep.py`가 끝날 때 자동 | 실행 정보 뒤에 `fct_s, avg_thr_mbps, completed, stall_dur_s, min_thr_mbps, switch_time_s, reentry_time_s, bad_path_tx_ratio, retrans_ratio, p95_pkt_delay_ms, p99_pkt_delay_ms` |
+
+- 한 행은 경로 하나의 구간 `(t - 0.1, t]`이다. `tx_bytes`, `rx_bytes`, `loss_pkts`, `retrans_pkts`는 **그 구간의 값**이다. 누적값은 뒤쪽 진단 열에 `_total`로 있다.
+- `srtt_ms`는 RTT 표본의 EWMA다. 코드가 쓰는 값(정수 나눗셈 버그)은 `srtt_code_ms`에 따로 있다.
+- `loss_pkts`는 데이터 방향의 링크 손실·단절과 큐 드롭을 IP 패킷 단위로 센다. `retrans_pkts`는 QUIC 패킷 단위라 둘이 같지 않을 수 있다.
+- `actual_ratio`는 그 구간의 송신 바이트 중 이 경로의 비율이며 모든 스케줄러에서 기록한다. `target_ratio`는 목표가 있는 FixedRatio만 값이 있고 나머지는 빈칸이다.
+- `trigger_event`는 이벤트가 작용하기 시작한 구간에 한 번만 적는다(2.0 s 이벤트는 `time_s` 2.1 행).
+- 미완료 실행의 `avg_thr_mbps`는 받은 바이트 ÷ `maxSimTime`이다.
+- 2026-12-22 이전 형식의 `timeseries.csv`는 `log_columns.read_timeseries`가 새 이름으로 바꿔 읽는다. 원본 파일은 바꾸지 않는다.
+- `--netsim`이면 NetSimulyzer 그래프, `--anim`이면 NetAnim 노드 카운터(Stats 탭)로도 볼 수 있다.
+- 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
 
 ### 시각화 옵션
 
@@ -139,12 +154,12 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 ```bash
 cd /workspace/mpquic/3w-4w
 D=results/<날짜>_w3_handover
-python3 kpi.py $D                                  # kpi.csv, kpi_summary.md, layer_a/ (seed 1~3)
-python3 plot_sweep.py $D                           # kpi.csv가 있으면 07_stall, 08_switch, 09_bad_path도 그림
+python3 plot_sweep.py $D                           # 07_stall, 08_switch, 09_bad_path에 KPI 그림
+python3 kpi.py $D                                  # KPI만 다시 계산할 때 (sweep이 끝나면 자동으로 한 번 계산됨)
 python3 plot_3panel.py $D/raw/*_ho_*__s1 --out $D/plots/panel3
 ```
 
-- KPI 정의와 계산 구간은 `kpi.py` 머리말에 있다. 도달하지 못한 시간은 0이 아니라 빈칸이다.
+- KPI 정의와 계산 구간은 `kpi.py` 머리말에 있다. 도달하지 못한 시간은 0이 아니라 빈칸이다. `stall_dur_s`와 `min_thr_mbps`는 앱 수신 속도로 잰다. `ho_long`의 계산 구간은 아직 정하지 않아 이벤트 KPI가 빈칸이다.
 - `switch_time_s`, `reentry_time_s`는 경로(IP) 수신 속도로 잰다. 앱 수신이 멈춰 있어도 짧게 나올 수 있으므로 `stall_dur_s`와 함께 읽는다.
 - 2026-12-22 이전에 만든 폴더에는 앱 수신량이 없어 `stall_dur_s`, `min_thr_mbps`, `retrans_ratio`, 패킷 지연이 빈칸이다.
 - 시각 지정 비율 전환: `run_sweep.py --group w3-ratio-ho --schedulers FixedRatio`. 직접 실행할 때는 `--SchedulerType=7 --ratio=70:30 --ratioAt=2.0=0:100,4.0=70:30`(앱 시각).

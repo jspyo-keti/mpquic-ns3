@@ -46,6 +46,8 @@ struct TsPath
   uint64_t qdropAck = 0;   // queue drops at router B, ACK direction
   uint64_t lastTx = 0;     // FlowMonitor bytes at the previous sample (for per-interval rates)
   uint64_t lastRx = 0;
+  uint64_t lastLoss = 0;   // dropData + qdropData at the previous sample
+  uint64_t lastRetx = 0;   // retxPkts at the previous sample
   std::vector<Ptr<netsimulyzer::XYSeries> > ns;   // NetSimulyzer series of this path
 };
 
@@ -54,6 +56,7 @@ struct TsState
   bool on = false;
   double interval = 0.1;
   double stop = 0;
+  double next = 0;         // simulation time of the next sample
   Ptr<Application> app;
   Ptr<QuicSocketBase> sock;
   std::ofstream out;
@@ -69,6 +72,14 @@ struct TsState
   std::vector<double> delayMs;              // one-way delay of delivered data packets
 };
 static TsState g_ts;
+
+struct TsEvent
+{
+  uint32_t k;
+  double tApp;
+  std::string label;
+};
+static std::vector<TsEvent> g_tsEvents;   // link events not written yet
 
 // One chart (NetSimulyzer collection / NetAnim counter) per variable, P0 and P1 in each.
 enum TsSeries
@@ -236,11 +247,11 @@ TsServerRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
     }
 }
 
+// Connects the RTT trace of every path as soon as its subflow exists (checked every 1 ms until
+// all paths are connected), so that no RTT sample of the first bin is missed.
 static void
-TsSample ()
+TsHook ()
 {
-  double now = Simulator::Now ().GetSeconds ();
-  double tApp = now - g_commStart;
   if (!g_ts.sock && g_ts.app)
     {
       Ptr<MpquicBulkSendApplication> a = DynamicCast<MpquicBulkSendApplication> (g_ts.app);
@@ -249,6 +260,58 @@ TsSample ()
           g_ts.sock = DynamicCast<QuicSocketBase> (a->GetSocket ());
         }
     }
+  bool all = false;
+  if (g_ts.sock)
+    {
+      std::vector<Ptr<MpQuicSubFlow> > &sf = (*g_ts.sock).*QuicPeek::Subflows ();
+      for (uint32_t k = 0; k < g_ts.p.size () && k < sf.size (); ++k)
+        {
+          if (!g_ts.p[k].rttHooked)
+            {
+              sf[k]->m_tcb->TraceConnectWithoutContext ("RTT", MakeBoundCallback (&TsRtt, k));
+              g_ts.p[k].rttHooked = true;
+            }
+        }
+      all = sf.size () >= g_ts.p.size ();
+    }
+  if (!all && Simulator::Now ().GetSeconds () + 0.001 < g_ts.stop)
+    {
+      Simulator::Schedule (MilliSeconds (1), &TsHook);
+    }
+}
+
+void
+TimeseriesEvent (uint32_t k, double tApp, const std::string &label)
+{
+  g_tsEvents.push_back ({k, tApp, label});
+}
+
+// Labels of path k with event time before tApp, joined with ';'. An event at the edge of two bins
+// belongs to the later one: it acts on the link from there on.
+static std::string
+TsTakeEvents (uint32_t k, double tApp)
+{
+  std::string out;
+  for (std::vector<TsEvent>::iterator i = g_tsEvents.begin (); i != g_tsEvents.end ();)
+    {
+      if (i->k == k && i->tApp < tApp - 1e-6)
+        {
+          out += (out.empty () ? "" : ";") + i->label;
+          i = g_tsEvents.erase (i);
+        }
+      else
+        {
+          ++i;
+        }
+    }
+  return out;
+}
+
+static void
+TsSample ()
+{
+  double now = Simulator::Now ().GetSeconds ();
+  double tApp = now - g_commStart;
   // per-path data-direction FlowMonitor counters
   std::vector<uint64_t> tx (g_ts.p.size (), 0), rx (g_ts.p.size (), 0);
   Ptr<Ipv4FlowClassifier> cls = DynamicCast<Ipv4FlowClassifier> (g_ts.fm->GetClassifier ());
@@ -262,6 +325,11 @@ TsSample ()
           rx[k] += i->second.rxBytes;
         }
     }
+  uint64_t txAll = 0;      // sent in this bin on all paths
+  for (uint32_t k = 0; k < g_ts.p.size (); ++k)
+    {
+      txAll += tx[k] - g_ts.p[k].lastTx;
+    }
   if (g_ts.sock)
     {
       std::vector<Ptr<MpQuicSubFlow> > &sf = (*g_ts.sock).*QuicPeek::Subflows ();
@@ -274,11 +342,6 @@ TsSample ()
         {
           TsPath &tp = g_ts.p[k];
           Ptr<QuicSocketState> tcb = sf[k]->m_tcb;
-          if (!tp.rttHooked)
-            {
-              tcb->TraceConnectWithoutContext ("RTT", MakeBoundCallback (&TsRtt, k));
-              tp.rttHooked = true;
-            }
           double cwnd = tcb->m_cWnd.Get ();
           // The tx buffer gets the sent list of path k only when the subflow becomes Active
           // (QuicSocketTxBuffer::AddSentList); reading it earlier indexes past the end
@@ -289,30 +352,41 @@ TsSample ()
           double srttCode = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
           bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();
           int state = static_cast<int> (sf[k]->m_subflowState.Get ());
-          double txRate = (tx[k] - tp.lastTx) * 8.0 / g_ts.interval / 1e6;
-          double rxRate = (rx[k] - tp.lastRx) * 8.0 / g_ts.interval / 1e6;
-          tp.lastTx = tx[k];
-          tp.lastRx = rx[k];
-          g_ts.out << tApp << "," << k << "," << static_cast<int> (sf[k]->m_subflowState.Get ()) << ","
-                   << cwnd << "," << tcb->m_ssThresh.Get () << "," << inflight << "," << rtt << ","
-                   << srttCode << "," << tcb->m_rttVar.GetSeconds () * 1000.0 << ","
-                   << (tp.srtt < 0 ? 0 : tp.srtt) << "," << tp.rttvar << ","
-                   << static_cast<int> (tcb->m_congState.Get ()) << "," << tcb->m_tlpCount << ","
-                   << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
-                   << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
-                   << tp.dropData << "," << tp.dropAck << "," << txRate << "," << rxRate << "," << tp.qdropData << ","
-                   << tp.qdropAck << "," << tp.retxPkts << ",";
-          // FixedRatio (SchedulerType 7) only; -1,0,0 for the other schedulers
+          const uint64_t txBin = tx[k] - tp.lastTx, rxBin = rx[k] - tp.lastRx;
+          const uint64_t loss = tp.dropData + tp.qdropData;
+          double txRate = txBin * 8.0 / g_ts.interval / 1e6;
+          double rxRate = rxBin * 8.0 / g_ts.interval / 1e6;
+          // Layer A columns; empty = no value (no RTT sample yet, no target, nothing sent in the bin)
+          g_ts.out << tApp << "," << k << "," << txBin << "," << rxBin << "," << rxRate << ",";
+          if (tp.srtt >= 0)
+            {
+              g_ts.out << tp.srtt;
+            }
+          g_ts.out << "," << cwnd << "," << inflight << "," << loss - tp.lastLoss << ","
+                   << tp.retxPkts - tp.lastRetx << "," << state << ",";
           if (fixedRatio)
             {
-              g_ts.out << sch->GetTargetShare (k) << "," << sch->GetRatioAssigned (k) << ","
-                       << sch->GetRatioSpilled (k);
+              g_ts.out << sch->GetTargetShare (k);
             }
-          else
+          g_ts.out << ",";
+          if (txAll > 0)
             {
-              g_ts.out << "-1,0,0";
+              g_ts.out << static_cast<double> (txBin) / txAll;
             }
-          g_ts.out << "," << *g_ts.appRx << "," << tp.txPkts << "\n";
+          g_ts.out << "," << TsTakeEvents (k, tApp);
+          // diagnosis columns
+          g_ts.out << "," << tcb->m_ssThresh.Get () << "," << rtt << "," << srttCode << ","
+                   << tcb->m_rttVar.GetSeconds () * 1000.0 << "," << tp.rttvar << ","
+                   << static_cast<int> (tcb->m_congState.Get ()) << "," << tcb->m_tlpCount << ","
+                   << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
+                   << txRate << "," << tx[k] << "," << rx[k] << "," << *g_ts.appRx << "," << tp.txPkts << ","
+                   << tp.retxPkts << "," << tp.retxFrames << "," << tp.retxBytes << "," << tp.dropData << ","
+                   << tp.dropAck << "," << tp.qdropData << "," << tp.qdropAck << ","
+                   << (fixedRatio ? sch->GetRatioAssigned (k) : 0) << "\n";
+          tp.lastTx = tx[k];
+          tp.lastRx = rx[k];
+          tp.lastLoss = loss;
+          tp.lastRetx = tp.retxPkts;
           double v[TS_N];
           v[TS_TX] = tx[k] / 1e6;
           v[TS_RX] = rx[k] / 1e6;
@@ -351,6 +425,7 @@ TsSample ()
             }
         }
     }
+  g_ts.next = now + g_ts.interval;
   if (now + g_ts.interval <= g_ts.stop + 1e-9)
     {
       Simulator::Schedule (Seconds (g_ts.interval), &TsSample);
@@ -376,11 +451,13 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.p.assign (n, TsPath ());
   g_ts.out.open ((outPrefix + "/timeseries.csv").c_str ());
   g_ts.out << std::setprecision (9);
-  g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
-              "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
-              "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
-                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts,target_ratio,sched_pkts,sched_spill_pkts,"
-              "app_rx_bytes,tx_pkts\n";
+  g_ts.out << "time_s,path_id,tx_bytes,rx_bytes,inst_thr_mbps,srtt_ms,cwnd_bytes,inflight_bytes,"
+              "loss_pkts,retrans_pkts,subflow_state,target_ratio,actual_ratio,trigger_event,"
+              "ssthresh_bytes,rtt_last_ms,srtt_code_ms,rttvar_code_ms,rttvar_ms,cong_state,tlp_count,"
+              "rto_count,alarm_running,alarm_type,tx_rate_mbps,tx_bytes_total,rx_bytes_total,"
+              "app_rx_bytes_total,tx_pkts_total,retrans_pkts_total,retrans_frames_total,"
+              "retrans_bytes_total,drop_data_pkts_total,drop_ack_pkts_total,qdrop_data_pkts_total,"
+              "qdrop_ack_pkts_total,sched_pkts_total\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
@@ -457,7 +534,19 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
         }
       g_ts.anim = anim;
     }
+  g_ts.next = commStart + tsInterval;
+  Simulator::Schedule (Seconds (commStart), &TsHook);
   Simulator::Schedule (Seconds (commStart + tsInterval), &TsSample);
+}
+
+// Simulator::Stop is scheduled at the stop time before the last sample, so Run returns first.
+void
+TimeseriesLastSample ()
+{
+  if (g_ts.on && std::fabs (Simulator::Now ().GetSeconds () - g_ts.next) < 1e-6)
+    {
+      TsSample ();
+    }
 }
 
 double

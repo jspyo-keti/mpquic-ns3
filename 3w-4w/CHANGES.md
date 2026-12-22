@@ -2802,3 +2802,42 @@ index d8d2231..908a90d 100644
 
 - `scenarios.json`: 그룹 `w3-ratio-ho`(6개) 추가. 이벤트 시각에 맞춰 P0를 비우고 복구 때 70:30으로 되돌린다.
 - 새 파일: `kpi.py`, `plot_3panel.py`, `tests/test_kpi.py`. `plot_sweep.py`는 `kpi.csv`가 있으면 KPI 막대 3장을 더 그린다.
+
+## 로그 열 이름·순서를 지시서에 맞춤, spill 삭제 (브랜치 feat/w3-log-columns)
+
+모든 시나리오와 스케줄러에 똑같이 적용된다. 바꾸기 전 결과가 있는 24회와 비교해 23회가 같다. 다른 1회는 drone `ho_mbb_emul` EAT이며, 같은 명령을 반복해도 결과가 달라지는 조건이다(버그 문서 12번).
+
+### `timeseries.csv` 열
+
+앞 14열이 지시서 Layer A의 이름과 순서다. 나머지는 뒤쪽 진단 열이다.
+
+| 전 | 후 |
+|---|---|
+| `t_app_s`, `path` | `time_s`, `path_id` |
+| `tx_bytes`, `rx_bytes` (누적) | `tx_bytes_total`, `rx_bytes_total`. `tx_bytes`, `rx_bytes`는 구간 값 |
+| `rx_rate_mbps` | `inst_thr_mbps` |
+| `srtt_ewma_ms`, `rttvar_ewma_ms` | `srtt_ms`, `rttvar_ms` (표본이 없으면 0 대신 빈칸) |
+| `cwnd_B`, `ssthresh_B`, `inflight_B` | `cwnd_bytes`, `ssthresh_bytes`, `inflight_bytes` |
+| `retx_pkts`, `retx_frames`, `retx_bytes` | `retrans_pkts_total`, `retrans_frames_total`, `retrans_bytes_total` |
+| `drop_*_pkts`, `qdrop_*_pkts`, `app_rx_bytes`, `tx_pkts`, `sched_pkts` | 이름 뒤에 `_total` |
+| 없음 | `loss_pkts`, `retrans_pkts`, `actual_ratio`, `trigger_event` |
+| `target_ratio` = -1 (FixedRatio가 아닐 때) | 빈칸 |
+
+- `summary.csv`, `runs.csv`: 결과 열을 `fct_s, avg_thr_mbps, completed, p95_pkt_delay_ms, p99_pkt_delay_ms, rx_bytes, last_rx_s, ...` 순서로 바꿨다.
+- `kpi.csv` → `baseline-handover.csv`. `run_sweep.py`가 끝날 때 이 파일과 `layer_a/`를 자동으로 만든다.
+- 이름 정의와 예전 형식 읽기는 새 파일 `log_columns.py`에 모았다.
+
+### 검토에서 찾아 고친 로그 오류
+
+- 60 s까지 도는 실행에 마지막 구간(59.9~60.0 s)이 없었다. 종료 이벤트가 마지막 기록보다 먼저 실행됐기 때문이다. `TimeseriesLastSample`로 채운다.
+- 첫 0.1 s의 RTT 표본이 `srtt_ms`에 들어가지 않아 0으로 적혔다. RTT 추적을 서브플로우가 생기는 즉시 연결한다(`TsHook`). 비교한 실행에서 5 s 이후의 `srtt_ms`는 전과 같다.
+
+### spill 삭제
+
+```diff
+-  cmd.AddValue ("ratioMode", ...);
+-    .AddAttribute ("RatioStrict", ...)
+-          j = m_ratioStrict ? -1 : pick (true);
+```
+
+FixedRatio는 목표 경로의 창이 차면 항상 기다린다. `--ratioMode`, `RatioStrict`, `sched_spill_pkts`가 없어졌다.
