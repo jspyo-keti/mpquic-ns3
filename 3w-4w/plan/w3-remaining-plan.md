@@ -91,14 +91,14 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 - Modify: `3w-4w/run_sweep.py`(`SUMMARY_COLUMNS`), Test: `3w-4w/tests/test_run_sweep.py`
 
 **Interfaces:**
-- Produces: `timeseries.csv` 끝 열 `app_rx_bytes`(앱 누적 수신, 두 경로 행에 같은 값), `tx_pkts`(클라이언트가 그 경로로 보낸 QUIC 패킷 누적)
+- Produces: `timeseries.csv` 열 `app_rx_bytes_total`(앱 누적 수신, 두 경로 행에 같은 값), `tx_pkts_total`(클라이언트가 그 경로로 보낸 QUIC 패킷 누적)
 - Produces: `summary.csv` 끝 열 `p95_pkt_delay_ms`, `p99_pkt_delay_ms`
 
 - [x] **1-1** `run_sweep` 시험: 새 두 열이 있는 `summary.csv`는 값이 행에 들어가고, 없는 예전 파일은 빈칸으로 통과. 실패 확인
 - [x] **1-2** `SUMMARY_COLUMNS`에 두 열 추가, 시험 통과
-- [x] **1-3** `app_rx_bytes`, `tx_pkts` 기록. `tx_pkts`는 `TsClientTx`에서 short header 패킷마다 1
+- [x] **1-3** `app_rx_bytes_total`, `tx_pkts_total` 기록. `tx_pkts_total`은 `TsClientTx`에서 short header 패킷마다 1
 - [x] **1-4** 패킷 지연: 클라이언트 `SendOutgoing`에서 (경로, 패킷 번호) → 송신 시각을 적고, 서버 `LocalDeliver`에서 도착 시각과의 차를 모은다. STREAM 데이터가 든 패킷만, 사라진 패킷은 제외. 조각난 패킷도 다시 합쳐진 뒤 재므로 FlowMonitor 지연 대신 이 방법을 쓴다
-- [x] **1-5** 확인: Global Constraints의 두 실행에서 기존 27개 열과 rx 트레이스가 지금 결과와 같음. 마지막 `app_rx_bytes` = `summary.csv`의 `rx_bytes`. `none` wifi5g의 p95가 편도 지연(5 ms)보다 크고 RTT 표본 범위 안
+- [x] **1-5** 확인: Global Constraints의 두 실행에서 기존 27개 열과 rx 트레이스가 지금 결과와 같음. 마지막 `app_rx_bytes_total` = `summary.csv`의 `rx_bytes`. `none` wifi5g의 p95가 편도 지연(5 ms)보다 크고 RTT 표본 범위 안
 - [x] **1-6** `CHANGES.md`, PR
 
 ### Task 2: `kpi.py` (Layer B)와 Layer A 파일
@@ -111,7 +111,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 **Interfaces:**
 - Consumes: Task 1의 열, `events.csv`, `runs.csv`
 - Produces: `windows(events) -> dict | None`(키 `t_ev`, `bad_end`, `t_rec`, `t_end`), `compute(ts, events, row) -> dict`, `export_layer_a(run_dir, seeds) -> int`
-- Produces: `<결과 폴더>/kpi.csv`(실행마다 한 줄), `<결과 폴더>/layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv`
+- Produces: `<결과 폴더>/baseline-handover.csv`(실행마다 한 줄), `<결과 폴더>/layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv`
 
 **계산 구간 [제안]** (`events.csv`의 label에서 읽는다. 앱 시각, 기본값 기준)
 
@@ -162,7 +162,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 **Interfaces:**
 - Produces: enum `FIXED_RATIO`(= 7), 속성 `TargetRatio`(문자열, 기본 `"50:50"`), 프로그램 인자 `--ratio=70:30`
-- Produces: `timeseries.csv` 끝 열 `target_ratio`, `sched_pkts`(이 경로에 배정한 패킷 누적), `sched_fallback_pkts`(다른 경로의 창이 차서 이 경로로 넘어온 패킷 누적). ID 7이 아니면 각각 -1, 0, 0
+- Produces: `timeseries.csv` 열 `target_ratio`(ID 7이 아니면 빈칸), `sched_pkts_total`(이 경로에 배정한 패킷 누적, ID 7이 아니면 0)
 - Produces: `SCHEDULERS["FixedRatio"] = 7`, `PROGRAM_ARGS`에 `ratio`, `scenarios.json` 그룹 `w3-ratio`
 
 **배정 규칙** (2.2절 B안): `SendPendingData` 한 번에 보낼 패킷을 하나씩 가상 배정한다.
@@ -200,7 +200,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 - [x] **5-1** `python3 plot_3panel.py <실행 폴더>` → `panel3.png`. (상) P0·P1 수신 속도와 앱 수신 속도, 열화·단절 음영 (중) SRTT(EWMA, 왼쪽 축)와 cwnd(오른쪽 축) (하) 경로별 누적 수신 바이트. P0 파란 실선, P1 빨간 점선
 - [x] **5-2** 기존 결과 1회로 그려 보고, 앱 수신이 없는 예전 파일이면 그 선만 빼고 그려지는지 확인
-- [x] **5-3** `plot_sweep.py`에 KPI 막대 추가(`kpi.csv`가 있을 때만), PR
+- [x] **5-3** `plot_sweep.py`에 KPI 막대 추가(`baseline-handover.csv`가 있을 때만), PR
 
 ### Task 6: 5-seed 다시 실행과 결과 폴더
 
