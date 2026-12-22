@@ -67,7 +67,8 @@ public:
   void PeekabooReward(uint8_t pathId, Time lastActTime);
 
   // FIXED_RATIO (ID 7): "70:30" = share of new data packets per path, any non-negative numbers
-  void SetTargetRatio (std::string ratio);
+  static std::vector<double> ParseRatio (const std::string &ratio);   //!< shares, sum 1; fatal if invalid
+  void SetTargetRatio (std::string ratio);       //!< may be called while running: shares count from then on
   std::string GetTargetRatio () const;
   double GetTargetShare (uint8_t i) const;       //!< target share of path i, 0..1 (0 if not given)
   uint64_t GetRatioAssigned (uint8_t i) const;   //!< packets assigned to path i so far
@@ -99,7 +100,8 @@ private:
   std::string m_ratioText;                  //!< TargetRatio as given
   std::vector <double> m_ratioTarget;       //!< target share per path, sum 1
   bool m_ratioStrict;                       //!< wait for the target path instead of using another path
-  std::vector <uint64_t> m_ratioAssigned;
+  std::vector <uint64_t> m_ratioAssigned;   //!< since the start of the connection (log)
+  std::vector <uint64_t> m_ratioBase;       //!< m_ratioAssigned when TargetRatio was last set
   std::vector <uint64_t> m_ratioSpilled;
 
   uint32_t m_rate;

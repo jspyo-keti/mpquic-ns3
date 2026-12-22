@@ -117,6 +117,25 @@ class ArgsAndGroupsTest(unittest.TestCase):
         for n in self.groups["w3-check"]:                          # other groups pass no ratio argument
             self.assertNotIn("ratio", self.scen[n]["params"])
 
+    def test_ratio_switch_group(self):
+        names = self.groups["w3-ratio-ho"]
+        self.assertEqual(len(names), 6)
+        for n in names:
+            args = run_sweep.build_args(self.scen[n], 7, 1)
+            self.assertTrue(any(a.startswith("--ratioAt=") for a in args), n)
+        self.assertEqual(self.scen["wifi5g_r_ho_blackout"]["params"]["scenario"], "ho_blackout")
+
+    def test_delay_columns(self):
+        # new summary columns are last, so a folder made before them keeps its column order
+        self.assertEqual(run_sweep.COLUMNS[-2:], ["p95_pkt_delay_ms", "p99_pkt_delay_ms"])
+
+    def test_resume_keeps_old_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "runs.csv"
+            self.assertEqual(run_sweep.csv_fields(p), run_sweep.COLUMNS)
+            p.write_text("scenario,scheduler,seed\n")
+            self.assertEqual(run_sweep.csv_fields(p), ["scenario", "scheduler", "seed"])
+
     def test_sens_group(self):
         names = self.groups["w3-sens"]
         got = {(self.scen[n]["params"]["profile"], self.scen[n]["params"]["scenario"],

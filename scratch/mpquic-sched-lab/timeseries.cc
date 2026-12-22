@@ -39,6 +39,7 @@ struct TsPath
   uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
   uint64_t retxFrames = 0;
   uint64_t retxPkts = 0;   // QUIC packets carrying at least one retransmitted STREAM frame
+  uint64_t txPkts = 0;     // QUIC short-header packets sent (data, ACK-only, probes)
   uint64_t dropData = 0;   // link loss/cut drops, data direction (router B rx error model)
   uint64_t dropAck = 0;    // link loss/cut drops, ACK direction (router A rx error model)
   uint64_t qdropData = 0;  // queue drops at router A (queue disc FqCoDel + device queue), data direction
@@ -63,6 +64,9 @@ struct TsState
   const std::vector<PathLinks> *paths = 0;
   AnimationInterface *anim = 0;
   std::vector<uint32_t> animCounters;
+  const uint64_t *appRx = 0;                // bytes delivered to the server application
+  std::map<std::pair<uint32_t, uint32_t>, Time> sentAt;   // (path, packet number) of data packets on the way
+  std::vector<double> delayMs;              // one-way delay of delivered data packets
 };
 static TsState g_ts;
 
@@ -167,7 +171,9 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
       return;
     }
   TsPath &tp = g_ts.p[iface - 1];
+  tp.txPkts++;
   bool retxInPkt = false;
+  bool hasData = false;
   while (c->GetSize () > 0)
     {
       QuicSubheader sub;
@@ -178,6 +184,7 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
       uint64_t len = sub.GetLength ();
       if (sub.IsStream () && sub.GetStreamId () != 0 && len > 0)
         {
+          hasData = true;
           uint64_t &hi = g_ts.maxOffset[sub.GetStreamId ()];
           uint64_t start = sub.GetOffset ();
           if (start < hi)
@@ -197,6 +204,35 @@ TsClientTx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
   if (retxInPkt)
     {
       tp.retxPkts++;
+    }
+  if (hasData)
+    {
+      g_ts.sentAt[std::make_pair (iface - 1, qh.GetPacketNumber ().GetValue ())] = Simulator::Now ();
+    }
+}
+
+// Server IPv4 "LocalDeliver" (after reassembly, packet starts at the UDP header).
+static void
+TsServerRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
+{
+  if (iface == 0 || iface > g_ts.p.size () || ip.GetProtocol () != UdpL4Protocol::PROT_NUMBER)
+    {
+      return;
+    }
+  Ptr<Packet> c = p->Copy ();
+  UdpHeader udp;
+  c->RemoveHeader (udp);
+  QuicHeader qh;
+  c->RemoveHeader (qh);
+  if (!qh.IsShort ())
+    {
+      return;
+    }
+  auto it = g_ts.sentAt.find (std::make_pair (iface - 1, qh.GetPacketNumber ().GetValue ()));
+  if (it != g_ts.sentAt.end ())
+    {
+      g_ts.delayMs.push_back ((Simulator::Now () - it->second).GetSeconds () * 1000.0);
+      g_ts.sentAt.erase (it);
     }
 }
 
@@ -270,12 +306,13 @@ TsSample ()
           if (fixedRatio)
             {
               g_ts.out << sch->GetTargetShare (k) << "," << sch->GetRatioAssigned (k) << ","
-                       << sch->GetRatioSpilled (k) << "\n";
+                       << sch->GetRatioSpilled (k);
             }
           else
             {
-              g_ts.out << "-1,0,0\n";
+              g_ts.out << "-1,0,0";
             }
+          g_ts.out << "," << *g_ts.appRx << "," << tp.txPkts << "\n";
           double v[TS_N];
           v[TS_TX] = tx[k] / 1e6;
           v[TS_RX] = rx[k] / 1e6;
@@ -323,7 +360,8 @@ TsSample ()
 void
 TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commStart, double stopTime,
                  Ptr<Application> sourceApp, FlowMonitorHelper *flowmon, Ptr<FlowMonitor> monitor,
-                 const std::vector<PathLinks> *paths, Ptr<Node> cli, Ptr<netsimulyzer::Orchestrator> nsOrch,
+                 const std::vector<PathLinks> *paths, Ptr<Node> cli, Ptr<Node> srv, const uint64_t *appRxBytes,
+                 Ptr<netsimulyzer::Orchestrator> nsOrch,
                  AnimationInterface *anim)
 {
   const uint32_t n = paths->size ();
@@ -334,13 +372,15 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.fm = flowmon;
   g_ts.mon = monitor;
   g_ts.paths = paths;
+  g_ts.appRx = appRxBytes;
   g_ts.p.assign (n, TsPath ());
   g_ts.out.open ((outPrefix + "/timeseries.csv").c_str ());
   g_ts.out << std::setprecision (9);
   g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
               "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
               "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
-                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts,target_ratio,sched_pkts,sched_spill_pkts\n";
+                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts,target_ratio,sched_pkts,sched_spill_pkts,"
+              "app_rx_bytes,tx_pkts\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
@@ -362,6 +402,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
         }
     }
   cli->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("SendOutgoing", MakeCallback (&TsClientTx));
+  srv->GetObject<Ipv4L3Protocol> ()->TraceConnectWithoutContext ("LocalDeliver", MakeCallback (&TsServerRx));
 
   if (nsOrch)
     {
@@ -417,6 +458,19 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
       g_ts.anim = anim;
     }
   Simulator::Schedule (Seconds (commStart + tsInterval), &TsSample);
+}
+
+double
+TimeseriesDelayPct (double pct)
+{
+  std::vector<double> &d = g_ts.delayMs;
+  if (d.empty ())
+    {
+      return -1;
+    }
+  std::sort (d.begin (), d.end ());
+  size_t rank = static_cast<size_t> (std::ceil (pct / 100.0 * d.size ()));
+  return d[std::min (std::max<size_t> (rank, 1), d.size ()) - 1];
 }
 
 void

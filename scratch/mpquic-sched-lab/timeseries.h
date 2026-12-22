@@ -7,8 +7,12 @@
 
 void TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commStart, double stopTime,
                       Ptr<Application> sourceApp, FlowMonitorHelper *flowmon, Ptr<FlowMonitor> monitor,
-                      const std::vector<PathLinks> *paths, Ptr<Node> cli,
+                      const std::vector<PathLinks> *paths, Ptr<Node> cli, Ptr<Node> srv,
+                      const uint64_t *appRxBytes,
                       Ptr<netsimulyzer::Orchestrator> nsOrch, AnimationInterface *anim);
 void TimeseriesClose ();
+// Percentile (0..100, nearest rank) of the one-way delay in ms of QUIC packets with STREAM data,
+// client IPv4 send -> server IPv4 delivery (after reassembly); lost packets are not counted. -1 = none.
+double TimeseriesDelayPct (double pct);
 
 #endif
