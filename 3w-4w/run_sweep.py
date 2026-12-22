@@ -58,13 +58,14 @@ SCHEDULERS = {
     "Peekaboo": 4,
     "EAT": 5,
     "MinRTT-multi": 6,
+    "FixedRatio": 7,      # week 3 test scheduler (--ratio), run only when named
 }
-SCHED_ORDER = list(SCHEDULERS)
+SCHED_ORDER = [s for s in SCHEDULERS if s != "FixedRatio"]   # "all" = the 7 of week 1-2
 
 # mpquic-sched-lab arguments run_sweep passes (plus --SchedulerType and --Seed). BLambda/BVar (BLEST/ECF
 # parameters) are passed on every run with the week 1-2 values 200 / 0 from scenarios.json defaults.
 PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType",
-                "BLambda", "BVar"]
+                "BLambda", "BVar", "ratio", "ratioMode"]
 
 COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wall_s", "returncode", "note", "cmd"]
 # summary.csv columns (design doc 6.2). Its "scenario" (the program scenario, e.g. ho_fade) is stored as
@@ -387,7 +388,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--group", action="append", default=[], help="scenario group from scenarios.json (repeatable), e.g. w3-check")
     ap.add_argument("--scenarios", nargs="*", default=[], help="scenario entry names from scenarios.json")
-    ap.add_argument("--schedulers", nargs="*", default=["all"], help=f"names from {SCHED_ORDER} or 'all'")
+    ap.add_argument("--schedulers", nargs="*", default=["all"], help=f"names from {list(SCHEDULERS)} or 'all' (= {len(SCHED_ORDER)} without FixedRatio)")
     ap.add_argument("--seeds", default="1-5", help="e.g. 1-5 or 1,2,5 (default 1-5)")
     ap.add_argument("--tag", default=None, help="result folder suffix (default: groups/scenarios joined)")
     ap.add_argument("--out", default=None, help="output dir (default results/<YYYYMMDD>_<tag>); an existing dir is resumed")
@@ -413,7 +414,7 @@ def main():
     if a.list:
         print(f"repo: {REPO}  git: {git_info()['commit'][:10]}")
         print(f"SchedulerType_t in code: {enum_names}")
-        for s in SCHED_ORDER:
+        for s in SCHEDULERS:
             sid = SCHEDULERS[s]
             print(f"  {sid}  {s:13s} {'OK' if sid in n_supported else 'NOT IMPLEMENTED (would fall back to RR)'}")
         print("groups:", json.dumps(groups, indent=1))
@@ -445,7 +446,7 @@ def main():
     scheds = SCHED_ORDER if a.schedulers == ["all"] else a.schedulers
     for s in scheds:
         if s not in SCHEDULERS:
-            raise SystemExit(f"unknown scheduler {s}; have {SCHED_ORDER}")
+            raise SystemExit(f"unknown scheduler {s}; have {list(SCHEDULERS)}")
     seeds = parse_seeds(a.seeds)
 
     tag = a.tag or default_tag(a.group, names, overrides) + ("+viz" if a.viz else "")
