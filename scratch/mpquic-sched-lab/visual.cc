@@ -202,7 +202,7 @@ NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
   PointerValue x, y;
   s->GetAttribute ("XAxis", x);
   s->GetAttribute ("YAxis", y);
-  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("Simulation time (s)"));
+  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("시뮬레이션 시각 (s)"));
   y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("per second"));
   return s;
 }

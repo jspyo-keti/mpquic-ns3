@@ -12,12 +12,13 @@
 | `docs/handover-code-check-2.md` | ② 타임아웃 재전송 경로: 손실 경로로만 재전송, TLP·RTO, 타이머 계산 오류(XOR 백오프 등) |
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
-| `docs/handover-code-check-bug.md` | 사전 점검에서 찾은 코드 이상 1~9번(재현 조건, 영향, 세미나 수정안) |
+| `docs/handover-code-check-bug.md` | 코드 이상 1~12번(재현 조건, 영향, 세미나 수정안). 10~12번은 3주차 5-seed 실행에서 찾음 |
 | `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
+| `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
 | `CHANGES.md` | 3w-4w 코드 변경 기록(Task 1~6) |
@@ -62,7 +63,8 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
 - `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색), 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 라우터 송신을 간격마다 하나씩 골라 `netsim-tx.csv`에 쓴다(화면에는 그리지 않음). Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
 - 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`(같은 폴더의 `netsim-tx.csv`를 읽음)으로 후처리한 JSON을 연다(데이터=경로 색, ACK=같은 경로의 연한 색(P0 연한 파랑, P1 연한 빨강), 단절 중=검정, 시간은 늘린 값).
-- 둘 다 켜도 결과 파일은 끄고 돌린 것과 같다. 자세한 내용은 `CHANGES.md`.
+- sweep에서는 `run_sweep.py --viz`를 붙이면 실행마다 `netsim.json`, `netsim_pkts.json`(패킷 비행 포함), `netsim-tx.csv`, `anim.xml`(앱 시각 `hoStart`-0.5 ~ `hoStart`+`hoDur`+1.5 s)을 `raw/<실행>/`에 같이 보관한다. 결과 폴더 이름 끝에 `+viz`가 붙는다. `--viz` 없이 돌린 폴더에는 이어서 쓸 수 없다. 예: `python3 run_sweep.py --group w3-check --seeds 1 --viz`.
+- 시각화는 결과에 영향을 주지 않는다. 다만 일부 조건은 시각화와 상관없이 같은 seed로도 결과가 조금 달라진다(`docs/handover-code-check-bug.md` 12번). 자세한 내용은 `CHANGES.md`.
 
 ### ns-3 로그 (`ns-log.txt`)
 
@@ -86,7 +88,8 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 - 결과 폴더: `3w-4w/results/<YYYYMMDD>_<tag>/`. tag 기본값은 그룹 이름이라 `results/<YYYYMMDD>_w3-check/`, `results/<YYYYMMDD>_w3-sens/`가 된다.
   - `runs.csv`: 실행마다 1줄(`status` ok / incomplete / failed / timeout, `wall_s`, `summary.csv` 열).
   - `meta.json`: 실행 명령, 커밋 해시, 시나리오 값.
-  - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `timeseries.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지).
+  - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `timeseries.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지, `--viz`면 시각화 파일도).
+- 집계 그림: `python3 plot_sweep.py results/<YYYYMMDD>_w3-check` → `plots/`에 완료 시간, 완료 횟수, 수신량, 마지막 수신 시각, 경로 비율, `none` 대비 차이, 시간별 그림(`plots/timeseries/`), `summary.csv`·`summary.md`.
 - 진행 확인: `wc -l results/<YYYYMMDD>_w3-check/runs.csv`(헤더 포함 281줄이면 끝), `tail -3 results/<YYYYMMDD>_w3-check/runs.csv`.
 - 중간에 끊겨도 같은 명령을 같은 날 다시 실행하면(또는 `--out`으로 같은 폴더를 주면) 이미 ok·incomplete인 실행은 건너뛴다.
 - `3w-4w/results/`는 `3w-4w/.gitignore`로 git에서 빠진다. 결과는 `git add`하지 않는다.
@@ -101,6 +104,7 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 
 ### 알려진 제약
 
+- `ho_fade`도 5-seed에서 절반 이상이 `completed=0`으로 끝났다(wifi5g 19/35, drone 18/35 + 중단 1). 원인은 단절과 다르며 `docs/handover-code-check-bug.md` 10번에 적었다. `ho_fade`의 완료 시간은 완료한 seed만의 값이므로 완료 횟수와 같이 읽는다.
 - `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
 - `none` 기준선은 스케줄러마다 크게 다르다. RR·EAT·MinRTT-multi는 wifi5g P0를 18~20 Mbps까지 쓰지만, MinRTT·Peekaboo·BLEST·ECF는 8~14 Mbps만 쓴다(MinRTT는 seed 5개 모두 MinRTT-multi보다 1.4~2배 늦음). 프로그램 문제가 아니라 MinRTT 계열 스케줄러 동작이며, 그래서 MinRTT에서는 `none`이 `ho_fade`보다 늦게 끝날 수 있다. 핸드오버 영향은 같은 스케줄러·seed의 `none`과 비교한다. 자세한 표와 해석 규칙은 `docs/none-baseline-check.md`.
 
@@ -126,6 +130,8 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 평균 64.65 s/회.
 
 ### 예상 소요 시간
+
+실측: `w3-check` 5-seed 280회는 16개 병렬로 2,363 s(약 39 분)였고, 병렬 때 1회 평균은 132 s였다(2026-12-22).
 
 | 그룹 | 실행 수 | 1회 값(s) | 직렬 합계 | 16개 병렬(이상적) | 여유 ×2 |
 |---|---|---|---|---|---|

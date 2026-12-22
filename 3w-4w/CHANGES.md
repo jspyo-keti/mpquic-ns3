@@ -2500,3 +2500,160 @@ index a8dbde8..d866bc4 100644
  
  if __name__ == "__main__":
 ```
+
+## sweep 시각화 `--viz`, 5-seed 집계 그림 `plot_sweep.py`, 그래프 이름 국문 (브랜치 feat/w3-plot-sweep)
+
+- `run_sweep.py --viz`: 실행마다 `netsim.json`, `netsim_pkts.json`, `netsim-tx.csv`, `anim.xml`을 `raw/<실행>/`에 보관한다. 결과 폴더 끝에 `+viz`가 붙고, `--viz` 없이 돌린 폴더에 이어 쓰면 오류로 멈춘다.
+- `plot_sweep.py`(새 파일): `runs.csv`와 `timeseries.csv`를 seed 전체로 집계해 `plots/`에 그림 38장(w3-check 기준)과 `summary.csv`·`summary.md`를 만든다.
+- `timeseries.cc`의 그래프 20개와 SRTT 비교 그래프, `visual.cc`의 가로축 이름을 국문으로 바꿨다. NetAnim 카운터도 같은 이름을 쓴다. CSV 열 이름과 PNG는 영문 그대로다. 처리량·MP_ACK 그래프와 이벤트 로그는 바꾸지 않았다.
+- 확인: 단위 시험 23개 통과. `w3-check` seed 1 56회를 `--viz`로 다시 돌려 54회가 5-seed 결과와 같았다. 다른 2회는 시각화 없이 반복해도 달라지는 조건이다(`docs/handover-code-check-bug.md` 12번).
+
+변경 코드(diff):
+
+```diff
+diff --git a/3w-4w/run_sweep.py b/3w-4w/run_sweep.py
+index c5a75b2..04d020f 100644
+--- a/3w-4w/run_sweep.py
++++ b/3w-4w/run_sweep.py
+@@ -12,2 +12,3 @@ Examples
+   python3 run_sweep.py --scenarios ho_fade --schedulers MinRTT --seeds 1 --set profile=wifi5g
++  python3 run_sweep.py --group w3-check --seeds 1 --viz              # + NetSimulyzer/NetAnim files per run
+   python3 run_sweep.py --list                                        # show scenarios/schedulers
+@@ -80,2 +81,4 @@ COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
+ KEEP_ALWAYS = ["summary.csv", "events.csv", "timeseries.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
++# --viz: visualization files, also kept. They do not change the simulation result.
++VIZ_FILES = ["netsim.json", "netsim_pkts.json", "netsim-tx.csv", "anim.xml"]
+ 
+@@ -159,2 +162,10 @@ def build_args(scen, sid, seed):
+ 
++def viz_args(params):
++    """--viz arguments: NetSimulyzer JSON of the whole run and NetAnim XML from 0.5 s before the first
++    event to 1.5 s after hoStart + hoDur (blackout recovery and the ho_mbb_emul cut are inside)."""
++    start, dur = float(params.get("hoStart", 2.0)), float(params.get("hoDur", 2.0))
++    return ["--netsim=netsim.json", "--anim=anim.xml", f"--animStart={max(0.0, start - 0.5):g}",
++            f"--animStop={start + dur + 1.5:g}"]
++
++
+ def make_jobs(names, scen_all, scheds, seeds, overrides=None, done=(), supported=None, enum_names=None):
+@@ -244,3 +255,3 @@ def program_path(prog):
+ 
+-def run_one(job, keep_raw, raw_root, timeout):
++def run_one(job, keep_raw, raw_root, timeout, viz=False):
+     scen_name, scen, sched, sid, seed = job["scenario"], job["scen"], job["scheduler"], job["sid"], job["seed"]
+@@ -248,3 +259,3 @@ def run_one(job, keep_raw, raw_root, timeout):
+     exe = program_path(prog)
+-    args = [str(exe)] + build_args(scen, sid, seed)
++    args = [str(exe)] + build_args(scen, sid, seed) + (viz_args(scen["params"]) if viz else [])
+     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
+@@ -286,2 +297,8 @@ def run_one(job, keep_raw, raw_root, timeout):
+                      f"last rx {summary.get('last_rx_s', '?')} s")
++    if viz and (tmp / "netsim.json").exists() and status in ("ok", "incomplete"):
++        r = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "netsim_packets.py"),
++                            "netsim.json", "--events", "events.csv", "--summary", "summary.csv",
++                            "-o", "netsim_pkts.json"], cwd=tmp, capture_output=True, text=True)
++        if r.returncode != 0:
++            notes.append("netsim_packets.py failed: " + (r.stderr.strip().splitlines() or ["?"])[-1][:200])
+     stderr_text = (tmp / "stderr.txt").read_text(errors="replace")
+@@ -298,3 +315,3 @@ def run_one(job, keep_raw, raw_root, timeout):
+         dst.mkdir(parents=True, exist_ok=True)
+-        for pat in KEEP_ALWAYS:
++        for pat in KEEP_ALWAYS + (VIZ_FILES if viz else []):
+             for f in sorted(tmp.glob(pat)):
+@@ -381,2 +398,5 @@ def main():
+                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
++    ap.add_argument("--viz", action="store_true",
++                    help="also write and keep NetSimulyzer (netsim.json, netsim_pkts.json) and NetAnim (anim.xml) "
++                         "files for every run; the default result folder gets the suffix +viz")
+     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+@@ -430,3 +450,3 @@ def main():
+ 
+-    tag = a.tag or default_tag(a.group, names, overrides)
++    tag = a.tag or default_tag(a.group, names, overrides) + ("+viz" if a.viz else "")
+     out = Path(a.out) if a.out else WS / "results" / f"{dt.datetime.now().strftime('%Y%m%d')}_{tag}"
+@@ -436,3 +456,7 @@ def main():
+     if meta_path.exists():
+-        check_resume_overrides(json.loads(meta_path.read_text()), overrides)
++        old_meta = json.loads(meta_path.read_text())
++        check_resume_overrides(old_meta, overrides)
++        if a.viz and any(not inv.get("viz") for inv in old_meta.get("invocations", [])):
++            raise SystemExit(f"{out} was run without --viz; its finished runs would be skipped without "
++                             f"visualization files. Use another --tag/--out")
+ 
+@@ -457,3 +481,4 @@ def main():
+         for j in jobs:
+-            print("  ", j["scen"].get("program", DEFAULT_PROGRAM), " ".join(build_args(j["scen"], j["sid"], j["seed"])))
++            print("  ", j["scen"].get("program", DEFAULT_PROGRAM), " ".join(build_args(j["scen"], j["sid"], j["seed"])
++                                                                               + (viz_args(j["scen"]["params"]) if a.viz else [])))
+         return 0
+@@ -468,3 +493,3 @@ def main():
+         "scheduler_enum": enum_names,
+-        "scenarios": {n: scen_all[n] for n in names}, "overrides": overrides,
++        "scenarios": {n: scen_all[n] for n in names}, "overrides": overrides, "viz": a.viz,
+         "seeds": seeds, "schedulers": scheds,
+@@ -485,3 +510,3 @@ def main():
+     with cf.ProcessPoolExecutor(max_workers=max(1, a.jobs)) as ex:
+-        futs = {ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout): j for j in jobs}
++        futs = {ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout, a.viz): j for j in jobs}
+         for i, fu in enumerate(cf.as_completed(futs), 1):
+diff --git a/scratch/mpquic-sched-lab/timeseries.cc b/scratch/mpquic-sched-lab/timeseries.cc
+index 2751a36..8ca478e 100644
+--- a/scratch/mpquic-sched-lab/timeseries.cc
++++ b/scratch/mpquic-sched-lab/timeseries.cc
+@@ -78,22 +78,22 @@ struct TsVarDef
+ static const TsVarDef g_tsVar[TS_N] = {
+-  {"Sent bytes per path, data direction (MB, cumulative)", "tx MB", false},
+-  {"Received bytes per path, data direction (MB, cumulative)", "rx MB", false},
+-  {"Sent per interval per path, data direction (Mb/s)", "tx Mb/s", false},
+-  {"Received per interval per path, data direction (Mb/s)", "rx Mb/s", false},
+-  {"Congestion window per path (KB)", "cwnd KB", false},
+-  {"Bytes in flight per path (KB)", "in-flight KB", false},
+-  {"RTT sample per path (ms)", "RTT sample ms", false},
+-  {"SRTT used by the code per path (ms, integer-division bug)", "SRTT code ms", false},
+-  {"SRTT recomputed as EWMA of RTT samples per path (ms)", "SRTT EWMA ms", false},
+-  {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
+-  {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
+-  {"Retransmitted QUIC packets per path (cumulative; compare with drops)", "retx packets", true},
+-  {"Link loss/cut drops, data direction, per path (packets, cumulative)", "drops data", true},
+-  {"Link loss/cut drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
+-  {"Queue drops at router A, data direction, per path (packets, cumulative)", "queue drops data", true},
+-  {"Queue drops at router B, ACK direction, per path (packets, cumulative)", "queue drops ACK", true},
+-  {"TLP count per path", "TLP count", true},
+-  {"RTO count per path", "RTO count", true},
+-  {"Loss-detection alarm running per path (1 = running)", "alarm running", true},
+-  {"Subflow state per path (0 Validating, 1 Active, 2 Closing, 3 Closed)", "subflow state", true}};
++  {"경로별 송신 바이트 (데이터 방향, 누적, MB)", "송신 누적 MB", false},
++  {"경로별 수신 바이트 (데이터 방향, 누적, MB)", "수신 누적 MB", false},
++  {"경로별 구간 송신 속도 (데이터 방향, Mb/s)", "송신 속도 Mb/s", false},
++  {"경로별 구간 수신 속도 (데이터 방향, Mb/s)", "수신 속도 Mb/s", false},
++  {"경로별 혼잡 윈도 cwnd (KB)", "혼잡 윈도 KB", false},
++  {"경로별 전송 중 바이트 in-flight (KB)", "전송 중 KB", false},
++  {"경로별 RTT 표본 (ms)", "RTT 표본 ms", false},
++  {"경로별 SRTT 코드 값 (ms, 정수 나눗셈 버그 포함)", "SRTT 코드 값 ms", false},
++  {"경로별 SRTT 재계산 값 (RTT 표본의 EWMA, ms)", "SRTT EWMA ms", false},
++  {"경로별 재전송 STREAM 바이트 (누적, KB)", "재전송 KB", true},
++  {"경로별 재전송 STREAM 프레임 수 (누적)", "재전송 프레임", true},
++  {"경로별 재전송 QUIC 패킷 수 (누적, 드롭 수와 비교용)", "재전송 패킷", true},
++  {"경로별 링크 손실·단절 드롭, 데이터 방향 (패킷, 누적)", "링크 드롭 데이터", true},
++  {"경로별 링크 손실·단절 드롭, ACK 방향 (패킷, 누적)", "링크 드롭 ACK", true},
++  {"경로별 라우터 A 큐 드롭, 데이터 방향 (패킷, 누적)", "큐 드롭 데이터", true},
++  {"경로별 라우터 B 큐 드롭, ACK 방향 (패킷, 누적)", "큐 드롭 ACK", true},
++  {"경로별 TLP 횟수", "TLP 횟수", true},
++  {"경로별 RTO 횟수", "RTO 횟수", true},
++  {"경로별 손실 감지 타이머 동작 여부 (1 = 동작 중)", "손실 타이머 동작", true},
++  {"경로별 서브플로우 상태 (0 Validating, 1 Active, 2 Closing, 3 Closed)", "서브플로우 상태", true}};
+ 
+@@ -384,3 +384,3 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
+       Ptr<netsimulyzer::SeriesCollection> cmp = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+-      cmp->SetAttribute ("Name", StringValue ("SRTT per path: code value vs EWMA (ms)"));
++      cmp->SetAttribute ("Name", StringValue ("경로별 SRTT 비교: 코드 값과 EWMA (ms)"));
+       for (uint32_t k = 0; k < n; ++k)
+diff --git a/scratch/mpquic-sched-lab/visual.cc b/scratch/mpquic-sched-lab/visual.cc
+index 9b72d41..d8d2231 100644
+--- a/scratch/mpquic-sched-lab/visual.cc
++++ b/scratch/mpquic-sched-lab/visual.cc
+@@ -204,3 +204,3 @@ NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
+   s->GetAttribute ("YAxis", y);
+-  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("Simulation time (s)"));
++  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("시뮬레이션 시각 (s)"));
+   y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("per second"));
+```
