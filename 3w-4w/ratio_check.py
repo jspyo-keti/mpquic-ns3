@@ -11,6 +11,8 @@ Columns, P0 share in %:
   capacity      mean cwnd/RTT of P0 / sum over the paths = split if both windows were always full
   outside_pk    bytes on path k that the scheduler did not assign (probes, retransmissions, ACK-only
                 packets) in % of the bytes of path k, estimated with WIRE bytes per assigned packet
+  thr           application bytes / time of the last received byte (Layer B avg_thr_mbps divides an incomplete
+                run by maxSimTime instead)
 """
 import argparse
 import re
@@ -59,7 +61,7 @@ def load(run_dir):
         a, b = (float(x) for x in cmd["ratio"].split(":"))
         row = {"profile": r.profile, "cc": CC[int(cmd["CcType"])],
                "ratio": cmd["ratio"], "target": share(a, b), "seed": r.seed, "completed": r.completed,
-               "avg_thr_mbps": r.rx_bytes * 8 / r.last_rx_s / 1e6}
+               "thr_to_last_rx_mbps": r.rx_bytes * 8 / r.last_rx_s / 1e6}
         row.update(run_metrics(read_timeseries(ts)))
         rows.append(row)
     return rows
@@ -88,7 +90,7 @@ def main():
                      "%.1f / %.1f | %.2f | %d/%d |" % (
                          r.profile, r.cc, r.target, r.assigned, r.sent, lo[k], hi[k], r.capacity,
                          r.outside_p0, r.outside_p1, r.cwnd_p0_KB, r.cwnd_p1_KB, r.rtt_p0_ms, r.rtt_p1_ms,
-                         r.avg_thr_mbps, cnt.loc[k, "sum"], cnt.loc[k, "size"]))
+                         r.thr_to_last_rx_mbps, cnt.loc[k, "sum"], cnt.loc[k, "size"]))
     (out / "ratio_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     profiles = sorted(d.profile.unique(), reverse=True)
@@ -99,7 +101,7 @@ def main():
             x = d[d.profile.eq(p) & d.cc.eq(cc)]
             if x.empty:
                 continue
-            for ax, col in ((axes[0][j], "sent"), (axes[1][j], "avg_thr_mbps")):
+            for ax, col in ((axes[0][j], "sent"), (axes[1][j], "thr_to_last_rx_mbps")):
                 q = x.groupby("target")[col].agg(["median", "min", "max"])
                 ax.errorbar(q.index, q["median"], yerr=[q["median"] - q["min"], q["max"] - q["median"]], color=color,
                             ls=ls, marker=mk, lw=2.6, ms=8, capsize=4, label=cc)
