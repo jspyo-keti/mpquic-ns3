@@ -2657,3 +2657,86 @@ index 9b72d41..d8d2231 100644
 +  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("시뮬레이션 시각 (s)"));
    y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("per second"));
 ```
+
+## 남은 그래프 3개 이름 국문 (브랜치 feat/w3-ko-graphs)
+
+- `visual.cc`의 처리량 그래프와 MP_ACK 그래프 2개: 제목, 범례, 축 이름을 국문으로 바꿨다. 이벤트 로그와 노드 이름은 영문 그대로다.
+- 이미 만든 `results/20261222_w3-check+viz`의 JSON 112개는 다시 돌리지 않고 이름만 바꿨다. 새로 실행한 결과와 이름·이벤트 수가 같다(drone `ho_blackout` RR seed 1).
+- 결과 같음: 같은 실행의 events·timeseries·rx 트레이스.
+
+변경 코드(diff):
+
+```diff
+diff --git a/scratch/mpquic-sched-lab/visual.cc b/scratch/mpquic-sched-lab/visual.cc
+index d8d2231..908a90d 100644
+--- a/scratch/mpquic-sched-lab/visual.cc
++++ b/scratch/mpquic-sched-lab/visual.cc
+@@ -193,2 +193,12 @@ NsAckFlush ()
+ 
++static void
++NsNameAxes (Ptr<netsimulyzer::XYSeries> s, const std::string &xName, const std::string &yName)
++{
++  PointerValue x, y;
++  s->GetAttribute ("XAxis", x);
++  s->GetAttribute ("YAxis", y);
++  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue (xName));
++  y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue (yName));
++}
++
+ Ptr<netsimulyzer::XYSeries>
+@@ -201,7 +211,3 @@ NsMakeSeries (Ptr<netsimulyzer::Orchestrator> orch, const std::string &name,
+   s->SetAttribute ("Color", color);
+-  PointerValue x, y;
+-  s->GetAttribute ("XAxis", x);
+-  s->GetAttribute ("YAxis", y);
+-  x.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("시뮬레이션 시각 (s)"));
+-  y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("per second"));
++  NsNameAxes (s, "시뮬레이션 시각 (s)", "초당 개수");
+   return s;
+@@ -292,3 +298,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+   Ptr<netsimulyzer::SeriesCollection> coll = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+-  coll->SetAttribute ("Name", StringValue ("Throughput (Mb/s): per path and app"));
++  coll->SetAttribute ("Name", StringValue ("경로별·앱 수신 처리량 (Mb/s)"));
+   for (uint32_t k = 0; k < paths.size (); ++k)
+@@ -296,3 +302,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+       std::ostringstream n;
+-      n << "P" << k << " data rx at router B";
++      n << "P" << k << " 수신 (라우터 B)";
+       Ptr<netsimulyzer::ThroughputSink> ts = CreateObject<netsimulyzer::ThroughputSink> (nsOrch, n.str ());
+@@ -301,2 +307,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+       ts->GetSeries ()->SetAttribute ("Color", colors[k % 5]);
++      NsNameAxes (ts->GetSeries (), "시뮬레이션 시각 (s)", "처리량 (Mb/s)");
+       paths[k].neck.Get (1)->TraceConnectWithoutContext ("MacRx", MakeBoundCallback (&NsDevRx, ts));
+@@ -304,3 +311,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+     }
+-  Ptr<netsimulyzer::ThroughputSink> appTs = CreateObject<netsimulyzer::ThroughputSink> (nsOrch, "App rx (sink)");
++  Ptr<netsimulyzer::ThroughputSink> appTs = CreateObject<netsimulyzer::ThroughputSink> (nsOrch, "앱 수신 (서버)");
+   appTs->SetUnit (netsimulyzer::ThroughputSink::MBit);
+@@ -308,2 +315,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+   appTs->GetSeries ()->SetAttribute ("Color", netsimulyzer::BLACK_VALUE);
++  NsNameAxes (appTs->GetSeries (), "시뮬레이션 시각 (s)", "처리량 (Mb/s)");
+   sinkApp->TraceConnectWithoutContext ("Rx", MakeBoundCallback (&NsAppRx, appTs));
+@@ -360,5 +368,5 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+   Ptr<netsimulyzer::SeriesCollection> srvColl = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+-  srvColl->SetAttribute ("Name", StringValue ("MP_ACK frames/s arriving at the client, by path and link"));
++  srvColl->SetAttribute ("Name", StringValue ("클라이언트에 도착한 MP_ACK 프레임 (초당, 경로·링크별)"));
+   Ptr<netsimulyzer::SeriesCollection> cliColl = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+-  cliColl->SetAttribute ("Name", StringValue ("MP_ACK frames/s arriving at the server, by link"));
++  cliColl->SetAttribute ("Name", StringValue ("서버에 도착한 MP_ACK 프레임 (초당, 링크별)"));
+   uint32_t cross = 0;
+@@ -369,3 +377,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+           std::ostringstream nm;
+-          nm << "MP_ACK(P" << j << ") via link P" << k;
++          nm << "P" << j << "용 MP_ACK (링크 P" << k << ")";
+           g_ack.srvAckSeries[k][j] = NsMakeSeries (nsOrch, nm.str (),
+@@ -375,3 +383,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+       std::ostringstream o, c;
+-      o << "ACK-only packets via link P" << k;
++      o << "ACK 전용 패킷 (링크 P" << k << ")";
+       g_ack.srvAckOnlySeries[k] = NsMakeSeries (nsOrch, o.str (), k == 0 ? netsimulyzer::DARK_BLUE_VALUE
+@@ -379,3 +387,3 @@ NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> sr
+       srvColl->Add (g_ack.srvAckOnlySeries[k]);
+-      c << "MP_ACK at server via link P" << k;
++      c << "서버 도착 MP_ACK (링크 P" << k << ")";
+       g_ack.cliAckSeries[k] = NsMakeSeries (nsOrch, c.str (), colors[k % 5]);
+```
