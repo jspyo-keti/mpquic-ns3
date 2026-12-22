@@ -48,6 +48,10 @@ class NetsimPacketsTest(unittest.TestCase):
         self.assertEqual([(e["id"], e["nanoseconds"]) for e in tx], [(2, 1500000000), (5, 1600000000)])
         self.assertEqual(tx[0]["color"], nsp.PATH_COLORS[0])
 
+    def test_ack_light_path_color(self):
+        self.assertEqual(nsp.light(nsp.PATH_COLORS[0]), {"red": 146, "green": 196, "blue": 222})
+        self.assertEqual(nsp.light(nsp.PATH_COLORS[1]), {"red": 250, "green": 158, "blue": 128})
+
 
 if __name__ == "__main__":
     unittest.main()

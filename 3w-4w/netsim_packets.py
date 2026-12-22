@@ -5,7 +5,7 @@ NetSimulyzer has no packet animation. mpquic-sched-lab --netsim writes sampled r
 transmissions to netsim-tx.csv (one per router device per --netsimInterval, every one while
 the path is cut):
   router A of path k (node 2+2k): data leaving on the bottleneck (path color)
-  router B of path k (node 3+2k): ACK direction leaving on the bottleneck (gray)
+  router B of path k (node 3+2k): ACK direction leaving on the bottleneck (light path color)
 (Older JSON files drew them as "node-transmit" bubbles; those are used if no --tx is given.)
 This script turns each of them into a small sphere that flies
   data: router A -> router B -> server        ACK: router B -> router A -> client
@@ -36,6 +36,11 @@ PKT_BYTES = 1500
 PATH_COLORS = [{"red": 37, "green": 137, "blue": 189}, {"red": 245, "green": 61, "blue": 0},
                {"red": 9, "green": 232, "blue": 94}, {"red": 255, "green": 167, "blue": 51},
                {"red": 120, "green": 41, "blue": 163}]
+
+
+def light(c, f=0.5):
+    """Path color blended toward white (ACK tokens): red -> light red, blue -> light blue."""
+    return {ch: int(round(c[ch] + (255 - c[ch]) * f)) for ch in ("red", "green", "blue")}
 
 
 def load_tx(path):
@@ -134,7 +139,8 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
         tok = first_id + nxt
         busy_until[nxt] = samples[-1][0]
         nxt = (nxt + 1) % POOL
-        color = BLACK if st[3] else (e.get("color", GRAY) if data else GRAY)
+        path_color = PATH_COLORS[k % len(PATH_COLORS)]
+        color = BLACK if st[3] else (e.get("color", path_color) if data else light(path_color))
         ns = int(round(t * 1e9))
         new_events.append({"color": color, "color-type": "base", "id": tok, "nanoseconds": ns,
                            "type": "node-color"})
