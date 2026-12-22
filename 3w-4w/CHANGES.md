@@ -2841,3 +2841,17 @@ index d8d2231..908a90d 100644
 ```
 
 FixedRatio는 목표 경로의 창이 차면 항상 기다린다. `--ratioMode`, `RatioStrict`, `sched_spill_pkts`가 없어졌다.
+
+## 링크 이벤트 로그에 두 시각 표시 (브랜치 feat/w3-event-time)
+
+뷰어 시계는 시뮬레이션 시각인데 로그에는 앱 시각만 있어 1 s 어긋나 보였다. 이벤트가 일어나는 시각과 실험 결과는 그대로다.
+
+```diff
+-  m << "t_app=" << tApp << " s  P" << k ...
++  m << BothTimes () << "  P" << k ...
+```
+
+- 전: `t_app=7 s  P0 fade_recover: 20 Mbps, 6 ms, loss 0.0005`
+- 후: `시뮬레이션 8 s (앱 7 s)  P0 fade_recover: 20 Mbps, 6 ms, loss 0.0005`
+- 로그 이름은 "Link events (app time)"에서 "링크 이벤트"로 바꿨다. `BothTimes`는 `visual.cc`에 있다.
+- 기존 `netsim.json`, `netsim_pkts.json` 112개도 로그 문구만 같은 형식으로 바꿨다.

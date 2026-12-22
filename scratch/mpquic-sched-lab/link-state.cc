@@ -90,7 +90,7 @@ ApplyLinkState (uint32_t k, const LinkState &s, const std::string &label)
            << "," << s.loss << "," << (s.cut ? 1 : 0) << std::endl;
   TimeseriesEvent (k, tApp, label);       // trigger_event column
   std::ostringstream m;
-  m << "t_app=" << tApp << " s  P" << k << " " << label << ": " << s.rateMbps << " Mbps, "
+  m << BothTimes () << "  P" << k << " " << label << ": " << s.rateMbps << " Mbps, "
     << s.delayMs << " ms, loss " << s.loss << (s.cut ? ", CUT" : "") << "\n";
   VisualLinkState (k, s.cut, m.str ());   // NetSimulyzer link color and log (no-op without --netsim)
 }

@@ -220,24 +220,24 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 **Files:**
 - Modify: `3w-4w/docs/handover-code-check-bug.md`
 
-- [ ] **7-1** 13번 추가: 멈춘 P0가 OLIA의 전체 속도 합에 남아 P1 cwnd 증가량이 1 B 미만이 되고, 정수로 버려져 0이 됨(drone `ho_blackout` RR seed 1)
-- [ ] **7-2** 11번(강제 종료): gdb로 호출 경로와 잘못된 프레임 값을 확인해 원인 추정을 적음
-- [ ] **7-3** 12번(재현성): 같은 명령으로 결과가 갈린 두 실행의 `--nsLog=quic-info` 로그를 비교해 처음 달라지는 지점을 찾음. 반나절 안에 못 찾으면 찾은 데까지 적고 세미나 안건으로 넘김
+- [x] **7-1** 13번 추가: 멈춘 P0가 OLIA의 전체 속도 합에 남아 P1 cwnd 증가량이 1 B 미만이 되고, 정수로 버려져 0이 됨(drone `ho_blackout` RR seed 1)
+- [x] **7-2** 11번(강제 종료): gdb로 호출 경로와 잘못된 프레임 값을 확인해 원인 추정을 적음
+- [x] **7-3** 12번(재현성): 같은 명령으로 결과가 갈린 두 실행의 `--nsLog=quic-info` 로그를 비교해 처음 달라지는 지점을 찾음. 반나절 안에 못 찾으면 찾은 데까지 적고 세미나 안건으로 넘김
 
 ### Task 8: 중간 세미나 자료와 주간 보고
 
 **Files:**
 - Create: `3w-4w/docs/w3-seminar.md`, `3w-4w/docs/w3-weekly-report.md`
 
-- [ ] **8-1** 코드 제약 공유: 경로 전환, `ReTxTimeout`, `MP_ACK`, 버그 1~13번 한 줄 요약
-- [ ] **8-2** 워크스루: H1~H3마다 3단 플롯 1장(파일 경로)과 전환 지연·stall이 생긴 시각
-- [ ] **8-3** 참고 문헌 2편을 각각 한 페이지 이내로 정리. WNS3 2023 참고문헌 [12](Paasch 외, CellNet 2012), [21](Yang 외, GLOBECOM 2022)과 같은 논문임을 확인했다. PDF는 `QUIC/자료정리/논문/`에 있음(`Exploring Mobile_WiFi Handover with Multipath TCP.pdf`, `Scheduler_Design_for_Mobility-aware_Multipath_QUIC.pdf`)
-- [ ] **8-4** 합의 안건. 안건마다 근거 수치, 선택지, 추천을 적음
+- [x] **8-1** 코드 제약 공유: 경로 전환, `ReTxTimeout`, `MP_ACK`, 버그 1~13번 한 줄 요약
+- [x] **8-2** 워크스루: H1~H3마다 3단 플롯 1장(파일 경로)과 전환 지연·stall이 생긴 시각
+- [x] **8-3** 참고 문헌 2편을 각각 한 페이지 이내로 정리. WNS3 2023 참고문헌 [12](Paasch 외, CellNet 2012), [21](Yang 외, GLOBECOM 2022)과 같은 논문임을 확인했다. PDF는 `QUIC/자료정리/논문/`에 있음(`Exploring Mobile_WiFi Handover with Multipath TCP.pdf`, `Scheduler_Design_for_Mobility-aware_Multipath_QUIC.pdf`)
+- [x] **8-4** 합의 안건. 안건마다 근거 수치, 선택지, 추천을 적음
   1. 시뮬레이터 패치 여부: 6·10번(미완료의 원인), 12번(전후 비교의 전제), 13번
   2. 4주차 프로파일 우선순위와 단절 민감도(0.5 / 2 / 4 s)
   3. KPI 정의 확정: 이 문서의 **[제안]** 구간과 기준값
   4. H3을 에뮬레이션으로 둘지, 경로 추가·제거를 구현할지
-- [ ] **8-5** 주간 보고: 지난주 작업, 핵심 수치 1~2개, 막힌 점과 원인 추정, 다음 주 계획
+- [x] **8-5** 주간 보고: 지난주 작업, 핵심 수치 1~2개, 막힌 점과 원인 추정, 다음 주 계획
 
 ### Task 9 (선택, 지시서 "권장 확장"): 시각 지정 비율 전환
 

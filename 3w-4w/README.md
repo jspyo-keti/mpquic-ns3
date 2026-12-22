@@ -12,8 +12,10 @@
 | `docs/handover-code-check-2.md` | ② 타임아웃 재전송 경로: 손실 경로로만 재전송, TLP·RTO, 타이머 계산 오류(XOR 백오프 등) |
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
-| `docs/handover-code-check-bug.md` | 코드 이상 1~12번(재현 조건, 영향, 세미나 수정안). 10~12번은 3주차 5-seed 실행에서 찾음 |
+| `docs/handover-code-check-bug.md` | 코드 이상 1~13번(재현 조건, 원인, 영향, 수정안). 10~13번은 3주차 5-seed 실행에서 찾음 |
 | `docs/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
+| `docs/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
+| `docs/w3-weekly-report.md` | 3주차 주간 보고 |
 | `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/w3-remaining-plan.md` | 3주차 남은 작업 분석과 계획(Task 1~9) |
@@ -75,6 +77,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - `trigger_event`는 이벤트가 작용하기 시작한 구간에 한 번만 적는다(2.0 s 이벤트는 `time_s` 2.1 행).
 - 미완료 실행의 `avg_thr_mbps`는 받은 바이트 ÷ `maxSimTime`이다.
 - 2026-12-22 이전 형식의 `timeseries.csv`는 `log_columns.read_timeseries`가 새 이름으로 바꿔 읽는다. 원본 파일은 바꾸지 않는다.
+- 시각 기준: CSV와 PNG는 앱 시각, NetSimulyzer·NetAnim·`ns-log.txt`·`scheduler<N>-rx.txt`는 시뮬레이션 시각(+`commStart`, 기본 1.0 s)이다. NetSimulyzer의 "링크 이벤트" 로그에는 둘 다 적는다.
 - `--netsim`이면 NetSimulyzer 그래프, `--anim`이면 NetAnim 노드 카운터(Stats 탭)로도 볼 수 있다.
 - 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
 
