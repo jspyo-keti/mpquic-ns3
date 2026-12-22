@@ -46,7 +46,7 @@ MinRTT seed 1에서 wifi5g `none`(이벤트 없음)이 fct 20.62 s로, `ho_fade`
 - **프로그램 문제는 아니다.** 같은 토폴로지·링크에서 RR, EAT, MinRTT-multi는 wifi5g P0를 18~20 Mbps, 합계 27~29 Mbps까지 쓴다(링크 25 + 15 Mbps에 손실 0.05%·0.1%). 링크 설정이나 경로 생성이 막고 있지 않다.
 - **느린 것은 MinRTT 계열 스케줄러다.** MinRTT, Peekaboo, BLEST, ECF(wifi5g)가 P0를 8~14 Mbps만 쓴다. MinRTT는 seed 5개 모두에서 MinRTT-multi·RR보다 약 1.4~2배 늦다(seed 1만의 우연이 아님).
 - MinRTT의 P0 처리량을 0.5 s 단위로 보면 한동안 3~4 Mbps로 떨어졌다가 다시 오르는 구간이 있다(seed 1: 시뮬레이션 시각 약 5.5~9.5 s). MinRTT-multi와 RR에는 이런 구간이 없다. 평균 패킷 크기는 MinRTT 1,316 B, MinRTT-multi 1,325 B로 비슷하다(작은 패킷을 쪼개 보내서 느린 것은 아님).
-- 원인 후보(확인하지 않음): 원래 MinRTT·BLEST·ECF는 남은 창이 0보다 크면 경로를 쓸 수 있다고 보지만 MinRTT-multi는 1 MSS 이상일 때만 쓴다(1w-2w/CHANGES.md ③). 이미 알려진 SRTT 0 문제(`handover-code-check-bug.md` 4번)가 MinRTT의 경로 선택에 영향을 줄 수 있다. 버그 미수정 원칙에 따라 고치지 않고 기록만 한다.
+- 원인 후보(확인하지 않음): 원래 MinRTT·BLEST·ECF는 남은 창이 0보다 크면 경로를 쓸 수 있다고 보지만 MinRTT-multi는 1 MSS 이상일 때만 쓴다(1w-2w/CHANGES.md ③). 이미 알려진 SRTT 0 문제(`../handover-code-check-bug.md` 4번)가 MinRTT의 경로 선택에 영향을 줄 수 있다. 버그 미수정 원칙에 따라 고치지 않고 기록만 한다.
 - Peekaboo는 seed 1의 두 프로파일 모두에서 MinRTT와 fct·경로 바이트가 똑같다. Peekaboo가 이 조건에서 MinRTT와 같은 선택을 하는 것으로 보인다(원인 확인 안 함).
 
 ## 해석 규칙 (w3-check부터 적용)
