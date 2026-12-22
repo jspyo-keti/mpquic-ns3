@@ -2740,3 +2740,13 @@ index d8d2231..908a90d 100644
 +      c << "서버 도착 MP_ACK (링크 P" << k << ")";
        g_ack.cliAckSeries[k] = NsMakeSeries (nsOrch, c.str (), colors[k % 5]);
 ```
+
+## `scenarios.json`에 국문 설명 `desc_ko` (브랜치 feat/w3-desc-ko)
+
+- 시나리오 19개 모두에 `desc_ko`를 추가했다. 설명용이라 프로그램 인자는 그대로다(추가 전후 실행 인자 같음).
+
+```diff
+     "ho_fade": {
+       "desc": "H1 soft HO: ...",
++      "desc_ko": "H1 점진 열화(소프트 핸드오버): 2.0 s부터 0.5 s 간격 4단계로 P0가 나빠지고(끊기지는 않음), 7.0 s에 정상 복구. P1은 계속 정상",
+```
