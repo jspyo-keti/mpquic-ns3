@@ -2750,3 +2750,26 @@ index d8d2231..908a90d 100644
        "desc": "H1 soft HO: ...",
 +      "desc_ko": "H1 점진 열화(소프트 핸드오버): 2.0 s부터 0.5 s 간격 4단계로 P0가 나빠지고(끊기지는 않음), 7.0 s에 정상 복구. P1은 계속 정상",
 ```
+
+## 스케줄러 ID 7 FixedRatio (브랜치 feat/w3-id7)
+
+- `src/quic/model/mp-quic-scheduler.h/.cc`: 새 스케줄러만 추가했다. 0~6번 코드는 그대로다.
+- 확인: 7종 `wifi5g_none`과 MinRTT `wifi5g_ho_fade`·`wifi5g_ho_blackout`(seed 1)의 rx 트레이스, 시계열, 요약이 추가 전과 같음.
+
+```diff
+-      MIN_RTT_MULTI     // 6: lowest RTT among paths with free cwnd, N paths (lab)
++      MIN_RTT_MULTI,    // 6: lowest RTT among paths with free cwnd, N paths (lab)
++      FIXED_RATIO       // 7: fixed target ratio per path (attributes TargetRatio, RatioStrict), N paths (lab)
+```
+
+```diff
++    case FIXED_RATIO:
++      tosend = FixedRatio();
++      break;
+```
+
+- 배정: 보낼 패킷을 하나씩, 목표보다 가장 덜 받은 경로에 배정한다. 그 경로의 창이 차면 `strict`는 기다리고 `spill`은 다른 경로로 넘긴다.
+- 프로그램 인자: `--ratio=70:30`, `--ratioMode=strict|spill`(기본 strict). 잘못된 값은 오류로 종료한다.
+- `timeseries.csv` 끝 열: `target_ratio`, `sched_pkts`, `sched_spill_pkts`(다른 스케줄러는 -1, 0, 0).
+- `run_sweep.py`: `FixedRatio` 추가. `--schedulers all`은 계속 기존 7종이다. `scenarios.json`에 그룹 `w3-ratio`(10개) 추가.
+- `ratio_check.py`: 목표·실제 비율 표와 그림.

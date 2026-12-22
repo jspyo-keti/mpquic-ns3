@@ -13,12 +13,15 @@
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
 | `docs/handover-code-check-bug.md` | 코드 이상 1~12번(재현 조건, 영향, 세미나 수정안). 10~12번은 3주차 5-seed 실행에서 찾음 |
+| `docs/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
 | `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
+| `plan/w3-remaining-plan.md` | 3주차 남은 작업 분석과 계획(Task 1~9) |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
+| `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
 | `CHANGES.md` | 3w-4w 코드 변경 기록(Task 1~6) |

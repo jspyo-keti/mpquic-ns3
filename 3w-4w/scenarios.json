@@ -12,7 +12,7 @@
     "BLambda 200 / BVar 0 (BLEST/ECF scheduler parameters) are the week 1-2 defaults; they are program arguments of",
     "mpquic-sched-lab (--BLambda, --BVar) and run_sweep.py passes them on every run, like week 1-2.",
     "Groups: w3-check = {wifi5g, drone} x {none, ho_fade, ho_blackout, ho_mbb_emul}; w3-sens = ho_blackout x hoDur {0.5, 2.0, 4.0}",
-    "x {wifi5g, drone}; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
+    "x {wifi5g, drone}; w3-ratio = {wifi5g, drone} x none x 5 target ratios, run with --schedulers FixedRatio; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
   ],
   "defaults": {
     "program": "mpquic-sched-lab",
@@ -42,6 +42,18 @@
       "drone_ho_blackout_d0.5",
       "drone_ho_blackout_d2.0",
       "drone_ho_blackout_d4.0"
+    ],
+    "w3-ratio": [
+      "wifi5g_r100_0",
+      "wifi5g_r70_30",
+      "wifi5g_r50_50",
+      "wifi5g_r30_70",
+      "wifi5g_r0_100",
+      "drone_r100_0",
+      "drone_r70_30",
+      "drone_r50_50",
+      "drone_r30_70",
+      "drone_r0_100"
     ],
     "w4-main": [],
     "w4-long": []
@@ -202,6 +214,96 @@
       "params": {
         "profile": "drone",
         "hoDur": 4.0
+      }
+    },
+    "wifi5g_r100_0": {
+      "base": "none",
+      "desc": "wifi5g: none, FixedRatio (ID 7) target P0:P1 = 100:0",
+      "desc_ko": "wifi5g + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 100% : P1 0%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "100:0"
+      }
+    },
+    "wifi5g_r70_30": {
+      "base": "none",
+      "desc": "wifi5g: none, FixedRatio (ID 7) target P0:P1 = 70:30",
+      "desc_ko": "wifi5g + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 70% : P1 30%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "70:30"
+      }
+    },
+    "wifi5g_r50_50": {
+      "base": "none",
+      "desc": "wifi5g: none, FixedRatio (ID 7) target P0:P1 = 50:50",
+      "desc_ko": "wifi5g + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 50% : P1 50%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "50:50"
+      }
+    },
+    "wifi5g_r30_70": {
+      "base": "none",
+      "desc": "wifi5g: none, FixedRatio (ID 7) target P0:P1 = 30:70",
+      "desc_ko": "wifi5g + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 30% : P1 70%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "30:70"
+      }
+    },
+    "wifi5g_r0_100": {
+      "base": "none",
+      "desc": "wifi5g: none, FixedRatio (ID 7) target P0:P1 = 0:100",
+      "desc_ko": "wifi5g + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 0% : P1 100%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "wifi5g",
+        "ratio": "0:100"
+      }
+    },
+    "drone_r100_0": {
+      "base": "none",
+      "desc": "drone: none, FixedRatio (ID 7) target P0:P1 = 100:0",
+      "desc_ko": "drone + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 100% : P1 0%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "100:0"
+      }
+    },
+    "drone_r70_30": {
+      "base": "none",
+      "desc": "drone: none, FixedRatio (ID 7) target P0:P1 = 70:30",
+      "desc_ko": "drone + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 70% : P1 30%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "70:30"
+      }
+    },
+    "drone_r50_50": {
+      "base": "none",
+      "desc": "drone: none, FixedRatio (ID 7) target P0:P1 = 50:50",
+      "desc_ko": "drone + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 50% : P1 50%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "50:50"
+      }
+    },
+    "drone_r30_70": {
+      "base": "none",
+      "desc": "drone: none, FixedRatio (ID 7) target P0:P1 = 30:70",
+      "desc_ko": "drone + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 30% : P1 70%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "30:70"
+      }
+    },
+    "drone_r0_100": {
+      "base": "none",
+      "desc": "drone: none, FixedRatio (ID 7) target P0:P1 = 0:100",
+      "desc_ko": "drone + none: 고정 비율 스케줄러(ID 7) 검증용, 목표 전송 비율 P0 0% : P1 100%. --schedulers FixedRatio와 함께 사용",
+      "params": {
+        "profile": "drone",
+        "ratio": "0:100"
       }
     }
   }

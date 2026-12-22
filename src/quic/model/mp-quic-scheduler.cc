@@ -30,6 +30,7 @@
 #include "quic-stream.h"
 #include "ns3/node.h"
 #include "ns3/string.h"
+#include "ns3/boolean.h"
 
 #include <algorithm>
 #include <iostream>
@@ -38,6 +39,8 @@
 #include <vector>
 #include <bitset>
 #include <numeric>
+#include <cmath>
+#include <sstream>
 
 #include "mp-quic-scheduler.h"
 #include "ns3/random-variable-stream.h"
@@ -84,6 +87,17 @@ MpQuicScheduler::GetTypeId (void)
                    UintegerValue (0),
                    MakeUintegerAccessor (&MpQuicScheduler::m_select),
                    MakeUintegerChecker<uint16_t> ())            
+    .AddAttribute ("TargetRatio",
+                   "FIXED_RATIO: target share of new data packets per path, e.g. 70:30",
+                   StringValue ("50:50"),
+                   MakeStringAccessor (&MpQuicScheduler::SetTargetRatio, &MpQuicScheduler::GetTargetRatio),
+                   MakeStringChecker ())
+    .AddAttribute ("RatioStrict",
+                   "FIXED_RATIO: true = wait while the window of the target path is full, "
+                   "false = send on another path that has a free window",
+                   BooleanValue (true),
+                   MakeBooleanAccessor (&MpQuicScheduler::m_ratioStrict),
+                   MakeBooleanChecker ())
      
   ;
   return tid;
@@ -145,6 +159,10 @@ MpQuicScheduler::GetNextPathIdToUse()
 
     case MIN_RTT_MULTI:
       tosend = MinRttMulti();
+      break;
+
+    case FIXED_RATIO:
+      tosend = FixedRatio();
       break;
 
     default:
@@ -661,5 +679,152 @@ MpQuicScheduler::SetNumOfLostPackets(uint16_t lost){
   m_lostPackets = lost;
 }
 
+
+// ---- FIXED_RATIO (ID 7, lab) ----
+
+void
+MpQuicScheduler::SetTargetRatio (std::string ratio)
+{
+  std::vector<double> v;
+  double sum = 0;
+  std::istringstream is (ratio);
+  std::string part;
+  bool ok = !ratio.empty () && ratio.back () != ':';
+  while (ok && std::getline (is, part, ':'))
+    {
+      std::istringstream ps (part);
+      double x = -1;
+      ok = (ps >> x) && ps.eof () && std::isfinite (x) && x >= 0;
+      v.push_back (x);
+      sum += x;
+    }
+  if (!ok || v.size () < 2 || sum <= 0)
+    {
+      NS_FATAL_ERROR ("TargetRatio '" << ratio << "': expected non-negative numbers per path with a "
+                      "positive sum, e.g. 70:30");
+    }
+  for (double &x : v)
+    {
+      x /= sum;
+    }
+  m_ratioText = ratio;
+  m_ratioTarget = v;
+}
+
+std::string
+MpQuicScheduler::GetTargetRatio () const
+{
+  return m_ratioText;
+}
+
+double
+MpQuicScheduler::GetTargetShare (uint8_t i) const
+{
+  return i < m_ratioTarget.size () ? m_ratioTarget[i] : 0;
+}
+
+uint64_t
+MpQuicScheduler::GetRatioAssigned (uint8_t i) const
+{
+  return i < m_ratioAssigned.size () ? m_ratioAssigned[i] : 0;
+}
+
+uint64_t
+MpQuicScheduler::GetRatioSpilled (uint8_t i) const
+{
+  return i < m_ratioSpilled.size () ? m_ratioSpilled[i] : 0;
+}
+
+/* Assigns the packets that can leave now one by one to the path that is furthest behind its
+ * target share. If the window of that path is full: RatioStrict stops here (nothing more is
+ * sent until the window opens), otherwise the packet goes to the path with a free window that
+ * is furthest behind (counted in m_ratioSpilled). Paths with target 0 never get new data.
+ * TLP/RTO probes and retransmissions do not pass through the scheduler. */
+std::vector<double>
+MpQuicScheduler::FixedRatio ()
+{
+  NS_LOG_FUNCTION (this);
+  const uint32_t n = m_subflows.size ();
+  std::vector<double> tosend (n, 0.0);
+  if (n <= 1)
+    {
+      m_lastUsedPathId = 0;
+      tosend[0] = 1.0;     // the only active path, whatever its target
+      return tosend;
+    }
+  if (m_ratioTarget.size () < n)
+    {
+      NS_FATAL_ERROR ("TargetRatio '" << m_ratioText << "' has fewer values than the " << n << " active paths");
+    }
+  if (m_ratioAssigned.size () < n)
+    {
+      m_ratioAssigned.resize (n, 0);
+      m_ratioSpilled.resize (n, 0);
+    }
+
+  const double mss = m_socket->GetSegSize ();
+  const double appSize = m_socket->GetBytesInBuffer ();
+  std::vector<int64_t> room (n), now (n, 0);
+  uint64_t total = 0;
+  for (uint32_t j = 0; j < n; j++)
+    {
+      room[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);
+      total += m_ratioAssigned[j];
+    }
+
+  // furthest behind its target among paths with target > 0 (and a free window if needRoom)
+  auto pick = [&] (bool needRoom) {
+    int best = -1;
+    double bestLag = 0;
+    for (uint32_t j = 0; j < n; j++)
+      {
+        if (m_ratioTarget[j] <= 0 || (needRoom && now[j] >= room[j]))
+          {
+            continue;
+          }
+        double lag = m_ratioTarget[j] * (total + 1) - m_ratioAssigned[j];
+        if (best < 0 || lag > bestLag)
+          {
+            best = j;
+            bestLag = lag;
+          }
+      }
+    return best;
+  };
+
+  for (int64_t left = (int64_t) (appSize / mss); left > 0; left--)
+    {
+      int j = pick (false);
+      if (j >= 0 && now[j] >= room[j])
+        {
+          j = m_ratioStrict ? -1 : pick (true);
+          if (j >= 0)
+            {
+              m_ratioSpilled[j]++;
+            }
+        }
+      if (j < 0)
+        {
+          break;
+        }
+      now[j]++;
+      m_ratioAssigned[j]++;
+      total++;
+    }
+
+  // SendPendingData goes through the paths in order and sends floor (AppSize * share / MSS)
+  // packets, AppSize being what the earlier paths left
+  double rest = appSize;
+  for (uint32_t j = 0; j < n; j++)
+    {
+      if (now[j] > 0)
+        {
+          tosend[j] = std::min (1.0, (now[j] * mss + mss / 2) / rest);
+          rest -= now[j] * mss;
+          m_lastUsedPathId = j;
+        }
+    }
+  return tosend;
+}
 
 } // namespace ns3

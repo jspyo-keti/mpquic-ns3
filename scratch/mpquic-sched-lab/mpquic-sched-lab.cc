@@ -105,6 +105,8 @@ main (int argc, char *argv[])
   double maxSimTime = 60.0;
   double commStart = 1.0;
   int schedulerType = MpQuicScheduler::ROUND_ROBIN;
+  std::string ratio = "50:50";       // FixedRatio (SchedulerType 7) target P0:P1
+  std::string ratioMode = "strict";  // FixedRatio when the window of the target path is full
   int seed = 1;
   int ccType = QuicSocketBase::OLIA;
   std::string outPrefix = ".";
@@ -133,7 +135,10 @@ main (int argc, char *argv[])
   cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited, -1 = profile/scenario default", dataSize);
   cmd.AddValue ("maxSimTime", "app-time limit (s)", maxSimTime);
   cmd.AddValue ("commStart", "client app start, simulation time (s) = app time 0", commStart);
-  cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo)", schedulerType);
+  cmd.AddValue ("SchedulerType", "scheduler type (0 - ROUND_ROBIN, 1 - MIN_RTT, 2 - BLEST, 3 - ECF, 4 - Peekaboo, 5 - EAT, 6 - MinRTT-multi, 7 - FixedRatio)", schedulerType);
+  cmd.AddValue ("ratio", "SchedulerType 7: target share of new data per path, e.g. 70:30", ratio);
+  cmd.AddValue ("ratioMode", "SchedulerType 7, target path window full: strict (wait) | spill (use another path; "
+                "with a bulk backlog this fills every window, so the ratio has no effect)", ratioMode);
   cmd.AddValue ("Seed", "RNG seed", seed);
   cmd.AddValue ("CcType", "congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
   cmd.AddValue ("BLambda", "BLEST lambda (ns3::MpQuicScheduler::BlestLambda)", bLambda);
@@ -199,6 +204,14 @@ main (int argc, char *argv[])
     {
       NS_FATAL_ERROR ("--netsimInterval must be > 0");
     }
+  if (ratioMode != "spill" && ratioMode != "strict")
+    {
+      NS_FATAL_ERROR ("Unknown --ratioMode '" << ratioMode << "' (expected spill | strict)");
+    }
+  if (std::count (ratio.begin (), ratio.end (), ':') + 1 != static_cast<long> (spec.size ()))
+    {
+      NS_FATAL_ERROR ("--ratio '" << ratio << "': expected " << spec.size () << " values, e.g. 70:30");
+    }
   g_commStart = commStart;
   g_maxSimTime = maxSimTime;
   g_dataSize = static_cast<uint64_t> (dataSize);
@@ -232,6 +245,8 @@ main (int argc, char *argv[])
   Config::SetDefault ("ns3::QuicSocketBase::CcType", IntegerValue (ccType));
   Config::SetDefault ("ns3::QuicL4Protocol::SocketType", TypeIdValue (ccTypeId));
   Config::SetDefault ("ns3::MpQuicScheduler::SchedulerType", IntegerValue (schedulerType));
+  Config::SetDefault ("ns3::MpQuicScheduler::TargetRatio", StringValue (ratio));
+  Config::SetDefault ("ns3::MpQuicScheduler::RatioStrict", BooleanValue (ratioMode == "strict"));
   Config::SetDefault ("ns3::MpQuicScheduler::BlestVar", UintegerValue (bVar));
   Config::SetDefault ("ns3::MpQuicScheduler::BlestLambda", UintegerValue (bLambda));
   Config::SetDefault ("ns3::MpQuicScheduler::MabRate", UintegerValue (mrate));

@@ -25,6 +25,10 @@ struct QuicPeek : public QuicSocketBase
   {
     return &QuicPeek::m_txBuffer;
   }
+  static Ptr<MpQuicScheduler> QuicSocketBase::*Scheduler ()
+  {
+    return &QuicPeek::m_scheduler;
+  }
 };
 
 struct TsPath
@@ -226,6 +230,10 @@ TsSample ()
     {
       std::vector<Ptr<MpQuicSubFlow> > &sf = (*g_ts.sock).*QuicPeek::Subflows ();
       Ptr<QuicSocketTxBuffer> txb = (*g_ts.sock).*QuicPeek::TxBuffer ();
+      Ptr<MpQuicScheduler> sch = (*g_ts.sock).*QuicPeek::Scheduler ();
+      IntegerValue schedType;
+      sch->GetAttribute ("SchedulerType", schedType);
+      const bool fixedRatio = schedType.Get () == MpQuicScheduler::FIXED_RATIO;
       for (uint32_t k = 0; k < g_ts.p.size () && k < sf.size (); ++k)
         {
           TsPath &tp = g_ts.p[k];
@@ -257,7 +265,17 @@ TsSample ()
                    << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
                    << tx[k] << "," << rx[k] << "," << tp.retxBytes << "," << tp.retxFrames << ","
                    << tp.dropData << "," << tp.dropAck << "," << txRate << "," << rxRate << "," << tp.qdropData << ","
-                   << tp.qdropAck << "," << tp.retxPkts << "\n";
+                   << tp.qdropAck << "," << tp.retxPkts << ",";
+          // FixedRatio (SchedulerType 7) only; -1,0,0 for the other schedulers
+          if (fixedRatio)
+            {
+              g_ts.out << sch->GetTargetShare (k) << "," << sch->GetRatioAssigned (k) << ","
+                       << sch->GetRatioSpilled (k) << "\n";
+            }
+          else
+            {
+              g_ts.out << "-1,0,0\n";
+            }
           double v[TS_N];
           v[TS_TX] = tx[k] / 1e6;
           v[TS_RX] = rx[k] / 1e6;
@@ -322,7 +340,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.out << "t_app_s,path,subflow_state,cwnd_B,ssthresh_B,inflight_B,rtt_last_ms,srtt_code_ms,"
               "rttvar_code_ms,srtt_ewma_ms,rttvar_ewma_ms,cong_state,tlp_count,rto_count,alarm_running,"
               "alarm_type,tx_bytes,rx_bytes,retx_bytes,retx_frames,drop_data_pkts,drop_ack_pkts,tx_rate_mbps,rx_rate_mbps,"
-                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts\n";
+                "qdrop_data_pkts,qdrop_ack_pkts,retx_pkts,target_ratio,sched_pkts,sched_spill_pkts\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));

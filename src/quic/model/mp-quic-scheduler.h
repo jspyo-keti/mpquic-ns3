@@ -42,7 +42,8 @@ public:
       ECF,
       PEEKABOO,
       EAT,              // 5: earliest (estimated) arrival time, N paths (lab)
-      MIN_RTT_MULTI     // 6: lowest RTT among paths with free cwnd, N paths (lab)
+      MIN_RTT_MULTI,    // 6: lowest RTT among paths with free cwnd, N paths (lab)
+      FIXED_RATIO       // 7: fixed target ratio per path (attributes TargetRatio, RatioStrict), N paths (lab)
     } SchedulerType_t;
   
   /**
@@ -65,6 +66,13 @@ public:
 
   void PeekabooReward(uint8_t pathId, Time lastActTime);
 
+  // FIXED_RATIO (ID 7): "70:30" = share of new data packets per path, any non-negative numbers
+  void SetTargetRatio (std::string ratio);
+  std::string GetTargetRatio () const;
+  double GetTargetShare (uint8_t i) const;       //!< target share of path i, 0..1 (0 if not given)
+  uint64_t GetRatioAssigned (uint8_t i) const;   //!< packets assigned to path i so far
+  uint64_t GetRatioSpilled (uint8_t i) const;    //!< of those, packets meant for another path whose window was full
+
 private:
   Ptr<QuicSocketBase> m_socket;
   uint8_t m_lastUsedPathId;
@@ -82,10 +90,17 @@ private:
   std::vector<double> Ecf();
   std::vector<double> Eat();
   std::vector<double> MinRttMulti();
+  std::vector<double> FixedRatio();
   double PathSrtt (uint8_t i);        //!< scheduler-side smoothed RTT [s] of active path i (0 = no sample yet)
 
   std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt per path, kept by the scheduler
   std::vector <double> m_schedLastSample;
+
+  std::string m_ratioText;                  //!< TargetRatio as given
+  std::vector <double> m_ratioTarget;       //!< target share per path, sum 1
+  bool m_ratioStrict;                       //!< wait for the target path instead of using another path
+  std::vector <uint64_t> m_ratioAssigned;
+  std::vector <uint64_t> m_ratioSpilled;
 
   uint32_t m_rate;
   uint16_t m_lostPackets;

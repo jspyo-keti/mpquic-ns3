@@ -103,6 +103,20 @@ class ArgsAndGroupsTest(unittest.TestCase):
             self.assertEqual(len(jobs), 2 * 4 * 7 * len(seeds))
             self.assertEqual(unsup, [])
 
+    def test_fixed_ratio_scheduler(self):
+        self.assertEqual(run_sweep.SCHEDULERS["FixedRatio"], 7)
+        self.assertNotIn("FixedRatio", run_sweep.SCHED_ORDER)      # --schedulers all stays the 7 of week 1-2
+        names = self.groups["w3-ratio"]
+        got = {(self.scen[n]["params"]["profile"], self.scen[n]["params"]["scenario"],
+                self.scen[n]["params"]["ratio"]) for n in names}
+        self.assertEqual(got, {(p, "none", r) for p in ("wifi5g", "drone")
+                               for r in ("100:0", "70:30", "50:50", "30:70", "0:100")})
+        args = run_sweep.build_args(self.scen["wifi5g_r70_30"], 7, 1)
+        self.assertIn("--ratio=70:30", args)
+        self.assertIn("--SchedulerType=7", args)
+        for n in self.groups["w3-check"]:                          # other groups pass no ratio argument
+            self.assertNotIn("ratio", self.scen[n]["params"])
+
     def test_sens_group(self):
         names = self.groups["w3-sens"]
         got = {(self.scen[n]["params"]["profile"], self.scen[n]["params"]["scenario"],
