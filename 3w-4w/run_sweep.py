@@ -10,6 +10,7 @@ Examples
   python3 run_sweep.py --group w3-check --seeds 1-5                  # week 3 check (8 x 7 x 5 = 280 runs)
   python3 run_sweep.py --group w3-sens --seeds 1-5                   # ho_blackout hoDur sensitivity
   python3 run_sweep.py --scenarios ho_fade --schedulers MinRTT --seeds 1 --set profile=wifi5g
+  python3 run_sweep.py --group w3-check --seeds 1 --viz              # + NetSimulyzer/NetAnim files per run
   python3 run_sweep.py --list                                        # show scenarios/schedulers
   python3 run_sweep.py --group w3-check --seeds 1 --dry-run          # print every command only
 
@@ -78,6 +79,8 @@ COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
 
 # files kept for every run; everything else (stdout/stderr, ...) only with --keep-raw or when the run failed
 KEEP_ALWAYS = ["summary.csv", "events.csv", "timeseries.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
+# --viz: visualization files, also kept. They do not change the simulation result.
+VIZ_FILES = ["netsim.json", "netsim_pkts.json", "netsim-tx.csv", "anim.xml"]
 
 
 # ---------------------------------------------------------------- helpers
@@ -155,6 +158,14 @@ def build_args(scen, sid, seed):
     """Program arguments (without the executable): PROGRAM_ARGS in order, then --SchedulerType, --Seed."""
     p = scen["params"]
     return [f"--{k}={p[k]}" for k in PROGRAM_ARGS if k in p] + [f"--SchedulerType={sid}", f"--Seed={seed}"]
+
+
+def viz_args(params):
+    """--viz arguments: NetSimulyzer JSON of the whole run and NetAnim XML from 0.5 s before the first
+    event to 1.5 s after hoStart + hoDur (blackout recovery and the ho_mbb_emul cut are inside)."""
+    start, dur = float(params.get("hoStart", 2.0)), float(params.get("hoDur", 2.0))
+    return ["--netsim=netsim.json", "--anim=anim.xml", f"--animStart={max(0.0, start - 0.5):g}",
+            f"--animStop={start + dur + 1.5:g}"]
 
 
 def make_jobs(names, scen_all, scheds, seeds, overrides=None, done=(), supported=None, enum_names=None):
@@ -242,11 +253,11 @@ def program_path(prog):
     return sub if sub.exists() else REPO / "build" / "scratch" / prog
 
 
-def run_one(job, keep_raw, raw_root, timeout):
+def run_one(job, keep_raw, raw_root, timeout, viz=False):
     scen_name, scen, sched, sid, seed = job["scenario"], job["scen"], job["scheduler"], job["sid"], job["seed"]
     prog = scen.get("program", DEFAULT_PROGRAM)
     exe = program_path(prog)
-    args = [str(exe)] + build_args(scen, sid, seed)
+    args = [str(exe)] + build_args(scen, sid, seed) + (viz_args(scen["params"]) if viz else [])
     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
            "cmd": " ".join([prog] + args[1:])}
     env = dict(os.environ)
@@ -284,6 +295,12 @@ def run_one(job, keep_raw, raw_root, timeout):
     if status == "incomplete":
         notes.append(f"rx {summary.get('rx_bytes', '?')} of {summary.get('data_size', '?')} B, "
                      f"last rx {summary.get('last_rx_s', '?')} s")
+    if viz and (tmp / "netsim.json").exists() and status in ("ok", "incomplete"):
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "netsim_packets.py"),
+                            "netsim.json", "--events", "events.csv", "--summary", "summary.csv",
+                            "-o", "netsim_pkts.json"], cwd=tmp, capture_output=True, text=True)
+        if r.returncode != 0:
+            notes.append("netsim_packets.py failed: " + (r.stderr.strip().splitlines() or ["?"])[-1][:200])
     stderr_text = (tmp / "stderr.txt").read_text(errors="replace")
     if status in ("failed", "timeout") and stderr_text.strip():
         notes.append(stderr_text.strip().splitlines()[-1][:200])
@@ -296,7 +313,7 @@ def run_one(job, keep_raw, raw_root, timeout):
         shutil.copytree(tmp, dst)
     else:
         dst.mkdir(parents=True, exist_ok=True)
-        for pat in KEEP_ALWAYS:
+        for pat in KEEP_ALWAYS + (VIZ_FILES if viz else []):
             for f in sorted(tmp.glob(pat)):
                 shutil.copy2(f, dst / f.name)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -379,6 +396,9 @@ def main():
     ap.add_argument("--keep-raw", action="store_true",
                     help="keep every file of every run (summary.csv, events.csv, timeseries.csv, scheduler*-rx.txt, "
                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
+    ap.add_argument("--viz", action="store_true",
+                    help="also write and keep NetSimulyzer (netsim.json, netsim_pkts.json) and NetAnim (anim.xml) "
+                         "files for every run; the default result folder gets the suffix +viz")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone "
                          f"(profile/scenario only on entries that do not set them, e.g. ho_fade)")
@@ -428,13 +448,17 @@ def main():
             raise SystemExit(f"unknown scheduler {s}; have {SCHED_ORDER}")
     seeds = parse_seeds(a.seeds)
 
-    tag = a.tag or default_tag(a.group, names, overrides)
+    tag = a.tag or default_tag(a.group, names, overrides) + ("+viz" if a.viz else "")
     out = Path(a.out) if a.out else WS / "results" / f"{dt.datetime.now().strftime('%Y%m%d')}_{tag}"
     raw_root = out / "raw"
     csv_path = out / "runs.csv"
     meta_path = out / "meta.json"
     if meta_path.exists():
-        check_resume_overrides(json.loads(meta_path.read_text()), overrides)
+        old_meta = json.loads(meta_path.read_text())
+        check_resume_overrides(old_meta, overrides)
+        if a.viz and any(not inv.get("viz") for inv in old_meta.get("invocations", [])):
+            raise SystemExit(f"{out} was run without --viz; its finished runs would be skipped without "
+                             f"visualization files. Use another --tag/--out")
 
     for n in names:
         exe = program_path(scen_all[n].get("program", DEFAULT_PROGRAM))
@@ -455,7 +479,8 @@ def main():
           f"{len(unsupported_rows)} skipped as unsupported, jobs={a.jobs}")
     if a.dry_run:
         for j in jobs:
-            print("  ", j["scen"].get("program", DEFAULT_PROGRAM), " ".join(build_args(j["scen"], j["sid"], j["seed"])))
+            print("  ", j["scen"].get("program", DEFAULT_PROGRAM), " ".join(build_args(j["scen"], j["sid"], j["seed"])
+                                                                               + (viz_args(j["scen"]["params"]) if a.viz else [])))
         return 0
 
     out.mkdir(parents=True, exist_ok=True)
@@ -466,7 +491,7 @@ def main():
         "cwd": os.getcwd(),
         "repo": str(REPO), "git": git_info(),
         "scheduler_enum": enum_names,
-        "scenarios": {n: scen_all[n] for n in names}, "overrides": overrides,
+        "scenarios": {n: scen_all[n] for n in names}, "overrides": overrides, "viz": a.viz,
         "seeds": seeds, "schedulers": scheds,
     })
     meta_path.write_text(json.dumps(meta, indent=1))
@@ -483,7 +508,7 @@ def main():
     t0 = time.time()
     counts = {}
     with cf.ProcessPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = {ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout): j for j in jobs}
+        futs = {ex.submit(run_one, j, a.keep_raw, raw_root, a.timeout, a.viz): j for j in jobs}
         for i, fu in enumerate(cf.as_completed(futs), 1):
             r = result_row(fu, futs[fu])
             w.writerow(r)

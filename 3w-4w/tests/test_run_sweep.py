@@ -84,6 +84,12 @@ class ArgsAndGroupsTest(unittest.TestCase):
         self.assertEqual(run_sweep.build_args(self.scen["drone_ho_blackout"], 0, 1)[:2],
                          ["--profile=drone", "--scenario=ho_blackout"])
 
+    def test_viz_args(self):
+        self.assertEqual(run_sweep.viz_args({"hoStart": 2.0, "hoDur": 2.0}),
+                         ["--netsim=netsim.json", "--anim=anim.xml", "--animStart=1.5", "--animStop=5.5"])
+        self.assertIn("--animStop=16.5", run_sweep.viz_args({"hoStart": 5.0, "hoDur": 10.0}))
+        self.assertIn("--animStart=1.5", run_sweep.viz_args({}))   # none: program defaults 2.0 / 2.0
+
     def test_groups(self):
         names = self.groups["w3-check"]
         self.assertEqual(len(names), 8)

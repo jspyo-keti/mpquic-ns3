@@ -191,7 +191,8 @@
 ## 진행 현황 (2026-12-21)
 
 - Task 1~7 완료(위 체크). Task 1~6은 PR #1, Task 7은 PR #2·#6으로 머지했다. 재확인은 현재 빌드(`9f059cd`)로 다시 돌린 값이다.
-- 아직 안 한 것: `w3-check` 5-seed 실행(6-3의 tmux 명령, 사용자 실행), 그 결과 분석.
+- [x] `w3-check` 5-seed 280회 실행과 집계 그림(2026-12-22, `results/20261222_w3-check/`): ok 101, incomplete 178, failed 1.
+- 아직 안 한 것: `w3-sens` 5-seed(단절 길이 민감도).
 - 계획 밖에서 추가로 한 것(모두 PR로 머지)
   - [x] `none` 기준선 점검, seed 방식 `SetSeed` 확정 (PR #3)
   - [x] ACK 구분 보기: NetAnim `--animMeta`, NetSimulyzer MP_ACK 그래프 (PR #4)

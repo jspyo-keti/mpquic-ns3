@@ -76,26 +76,26 @@ struct TsVarDef
   bool step;           // counters and states are drawn as steps
 };
 static const TsVarDef g_tsVar[TS_N] = {
-  {"Sent bytes per path, data direction (MB, cumulative)", "tx MB", false},
-  {"Received bytes per path, data direction (MB, cumulative)", "rx MB", false},
-  {"Sent per interval per path, data direction (Mb/s)", "tx Mb/s", false},
-  {"Received per interval per path, data direction (Mb/s)", "rx Mb/s", false},
-  {"Congestion window per path (KB)", "cwnd KB", false},
-  {"Bytes in flight per path (KB)", "in-flight KB", false},
-  {"RTT sample per path (ms)", "RTT sample ms", false},
-  {"SRTT used by the code per path (ms, integer-division bug)", "SRTT code ms", false},
-  {"SRTT recomputed as EWMA of RTT samples per path (ms)", "SRTT EWMA ms", false},
-  {"Retransmitted STREAM bytes per path (KB, cumulative)", "retx KB", true},
-  {"Retransmitted STREAM frames per path (cumulative)", "retx frames", true},
-  {"Retransmitted QUIC packets per path (cumulative; compare with drops)", "retx packets", true},
-  {"Link loss/cut drops, data direction, per path (packets, cumulative)", "drops data", true},
-  {"Link loss/cut drops, ACK direction, per path (packets, cumulative)", "drops ACK", true},
-  {"Queue drops at router A, data direction, per path (packets, cumulative)", "queue drops data", true},
-  {"Queue drops at router B, ACK direction, per path (packets, cumulative)", "queue drops ACK", true},
-  {"TLP count per path", "TLP count", true},
-  {"RTO count per path", "RTO count", true},
-  {"Loss-detection alarm running per path (1 = running)", "alarm running", true},
-  {"Subflow state per path (0 Validating, 1 Active, 2 Closing, 3 Closed)", "subflow state", true}};
+  {"경로별 송신 바이트 (데이터 방향, 누적, MB)", "송신 누적 MB", false},
+  {"경로별 수신 바이트 (데이터 방향, 누적, MB)", "수신 누적 MB", false},
+  {"경로별 구간 송신 속도 (데이터 방향, Mb/s)", "송신 속도 Mb/s", false},
+  {"경로별 구간 수신 속도 (데이터 방향, Mb/s)", "수신 속도 Mb/s", false},
+  {"경로별 혼잡 윈도 cwnd (KB)", "혼잡 윈도 KB", false},
+  {"경로별 전송 중 바이트 in-flight (KB)", "전송 중 KB", false},
+  {"경로별 RTT 표본 (ms)", "RTT 표본 ms", false},
+  {"경로별 SRTT 코드 값 (ms, 정수 나눗셈 버그 포함)", "SRTT 코드 값 ms", false},
+  {"경로별 SRTT 재계산 값 (RTT 표본의 EWMA, ms)", "SRTT EWMA ms", false},
+  {"경로별 재전송 STREAM 바이트 (누적, KB)", "재전송 KB", true},
+  {"경로별 재전송 STREAM 프레임 수 (누적)", "재전송 프레임", true},
+  {"경로별 재전송 QUIC 패킷 수 (누적, 드롭 수와 비교용)", "재전송 패킷", true},
+  {"경로별 링크 손실·단절 드롭, 데이터 방향 (패킷, 누적)", "링크 드롭 데이터", true},
+  {"경로별 링크 손실·단절 드롭, ACK 방향 (패킷, 누적)", "링크 드롭 ACK", true},
+  {"경로별 라우터 A 큐 드롭, 데이터 방향 (패킷, 누적)", "큐 드롭 데이터", true},
+  {"경로별 라우터 B 큐 드롭, ACK 방향 (패킷, 누적)", "큐 드롭 ACK", true},
+  {"경로별 TLP 횟수", "TLP 횟수", true},
+  {"경로별 RTO 횟수", "RTO 횟수", true},
+  {"경로별 손실 감지 타이머 동작 여부 (1 = 동작 중)", "손실 타이머 동작", true},
+  {"경로별 서브플로우 상태 (0 Validating, 1 Active, 2 Closing, 3 Closed)", "서브플로우 상태", true}};
 
 static void
 TsRtt (uint32_t k, Time, Time v)
@@ -382,7 +382,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
             }
         }
       Ptr<netsimulyzer::SeriesCollection> cmp = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
-      cmp->SetAttribute ("Name", StringValue ("SRTT per path: code value vs EWMA (ms)"));
+      cmp->SetAttribute ("Name", StringValue ("경로별 SRTT 비교: 코드 값과 EWMA (ms)"));
       for (uint32_t k = 0; k < n; ++k)
         {
           cmp->Add (g_ts.p[k].ns[TS_SRTT_CODE]);
