@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 상태: **승인 전**. 승인 전에는 코드를 만들지 않는다.
+- 상태: Task 3·4(ID 7)는 완료. **나머지 Task는 승인 전**이며, 승인 전에는 코드를 만들지 않는다.
 - 근거: 과업지시서 `261217_mpquic_핸드오버_과업지시서.pdf` 4절(ID 7, 로깅, KPI), 5절(3주차 통과 기준), 6절(결과 보관), 7절(중간 세미나)
 - 앞 문서: `handover-scenario-design.md`(STEP 2 설계), `handover-scenario-tasks.md`(Task 1~7 완료)
 - 표기: "지시서"는 원문에 있는 것, **[제안]**은 이 문서가 정한 것으로 검토 때 바꿀 수 있다.
@@ -20,7 +20,7 @@
 | 지시서 3주차 항목 | 상태 | 남은 것 |
 |---|---|---|
 | 코드 제약 4항목 점검 문서 | 완료 | 5-seed에서 찾은 11·12번의 원인 추정, OLIA 문제(13번) 기록 |
-| ID 7 등록·고정 비율 검증, RTT 비대칭 괴리 원인 | **안 함** | 전부 |
+| ID 7 등록·고정 비율 검증, RTT 비대칭 괴리 원인 | 완료(2026-12-22) | 세미나 안건으로 TLP 처리 방향 |
 | 100 ms 시계열과 요약 지표(Layer A/B) | 일부 | 시계열은 있음. 지시서 형식의 파일, 앱 수신량·송신 패킷 수·패킷 지연, KPI 계산이 없음 |
 | 프로파일 2개, H1~H3, `run_sweep.py` | 완료 | H3은 경로 추가·제거 없는 에뮬레이션(사용자 결정). 세미나 안건 |
 | 7종 × H1~H3 × 5-seed, 대표 seed 시계열 그림 1세트 | 일부 | 280회 완료. 지시서의 **3단 플롯**이 없음 |
@@ -150,6 +150,8 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 3: 스케줄러 ID 7 `FIXED_RATIO`
 
+> **완료 (2026-12-22).** 계획과 달라진 점: 기본 동작을 '다른 경로로 넘김'(B안)에서 '기다림'(C안, `--ratioMode=strict`)으로 바꿨다. B안은 목표 비율이 결과에 전혀 반영되지 않았다. B안은 `--ratioMode=spill`로 남겼고, 열 이름은 `sched_spill_pkts`다. 결과는 `docs/fixed-ratio-check.md`.
+
 **Files:**
 - Modify: `src/quic/model/mp-quic-scheduler.h`, `.cc`(enum, switch, 새 함수, 속성만)
 - Modify: `scratch/mpquic-sched-lab/mpquic-sched-lab.cc`, `timeseries.cc`, `3w-4w/run_sweep.py`, `3w-4w/scenarios.json`, `3w-4w/tests/test_run_sweep.py`
@@ -166,11 +168,11 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 3. 경로별 패킷 수를 `Eat()`처럼 비율로 바꿔 돌려준다. 앞 경로가 보낸 만큼 남은 데이터가 줄어드는 것을 반영해 뒤 경로의 비율을 계산한다.
 4. Active 경로가 하나뿐이면 목표와 상관없이 그 경로로 보낸다.
 
-- [ ] **3-1** `run_sweep` 시험: `all`은 그대로 7종, `FixedRatio`는 ID 7, `--ratio`가 명령에 들어감. 실패 확인 후 구현
-- [ ] **3-2** C++ 구현. 비율은 경로 수와 같은 개수의 0 이상 숫자이고 합이 0보다 커야 하며, 아니면 `NS_FATAL_ERROR`
-- [ ] **3-3** 확인: 스케줄러 0~6을 `wifi5g_none` seed 1로 돌려 지금 `w3-check` 결과와 rx 트레이스가 같음
-- [ ] **3-4** 확인: `none`에서 100:0은 P1 데이터 배정 0, 0:100은 정상 완료. 잘못된 비율 세 가지는 오류로 종료
-- [ ] **3-5** `CHANGES.md`(src 변경 전후), PR
+- [x] **3-1** `run_sweep` 시험: `all`은 그대로 7종, `FixedRatio`는 ID 7, `--ratio`가 명령에 들어감. 실패 확인 후 구현
+- [x] **3-2** C++ 구현. 비율은 경로 수와 같은 개수의 0 이상 숫자이고 합이 0보다 커야 하며, 아니면 `NS_FATAL_ERROR`
+- [x] **3-3** 확인: 스케줄러 0~6을 `wifi5g_none` seed 1로 돌려 지금 `w3-check` 결과와 rx 트레이스가 같음
+- [x] **3-4** 확인: `none`에서 100:0은 P1 데이터 배정 0, 0:100은 정상 완료. 잘못된 비율 세 가지는 오류로 종료
+- [x] **3-5** `CHANGES.md`(src 변경 전후), PR
 
 ### Task 4: 고정 비율 검증과 괴리 원인
 
@@ -179,10 +181,10 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 실험: 그룹 `w3-ratio` = {wifi5g, drone} × `none` × 비율 {100:0, 70:30, 50:50, 30:70, 0:100}, FixedRatio, seed 1~5 = 50회. OLIA 영향을 보기 위해 `--set CcType=0`으로 50회 더. 핸드오버 시나리오는 6·10번 버그와 섞이므로 쓰지 않는다.
 
-- [ ] **4-1** `CcType=0` 1회로 다중 경로에서 도는지 먼저 확인. 안 되면 기록하고 이 비교를 뺀다
-- [ ] **4-2** 100회 실행(지난 실측 속도로 약 14분)
-- [ ] **4-3** 표: 설정 비율, 실제 송신 비율(중앙값, 최소~최대), 넘어간 패킷 비율, 경로별 평균 cwnd·RTT, `cwnd/RTT`로 계산한 비율
-- [ ] **4-4** 원인 정리: 창 부족(넘어간 패킷 수), RTT 차이(`cwnd/RTT` 비율과 실제 비율 비교), OLIA(CcType 1과 0 비교). 자료로 가를 수 없는 것은 그렇게 적는다
+- [x] **4-1** `CcType=0` 1회로 다중 경로에서 도는지 먼저 확인. 안 되면 기록하고 이 비교를 뺀다
+- [x] **4-2** 100회 실행(지난 실측 속도로 약 14분)
+- [x] **4-3** 표: 설정 비율, 실제 송신 비율(중앙값, 최소~최대), 넘어간 패킷 비율, 경로별 평균 cwnd·RTT, `cwnd/RTT`로 계산한 비율
+- [x] **4-4** 원인 정리: 창 부족(넘어간 패킷 수), RTT 차이(`cwnd/RTT` 비율과 실제 비율 비교), OLIA(CcType 1과 0 비교). 자료로 가를 수 없는 것은 그렇게 적는다
 
 ### Task 5: 3단 플롯
 
