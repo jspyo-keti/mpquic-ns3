@@ -3,6 +3,7 @@
     "Scenario presets for 3w-4w/run_sweep.py (program build/scratch/mpquic-sched-lab/mpquic-sched-lab, plan/handover-scenario-design.md 6.1-6.3).",
     "A scenario entry is a set of program arguments: profile, scenario, hoStart, hoDur, dataSize, maxSimTime, commStart, CcType, BLambda, BVar",
     "(PROGRAM_ARGS in run_sweep.py). Keys in \"defaults\" that are program arguments apply to every entry; \"params\" override them;",
+    "\"desc_ko\" is the Korean description of an entry (documentation only, not used by the program).",
     "\"base\" inherits another entry. --set KEY=VALUE overrides a program argument for all entries (e.g. --set profile=drone).",
     "Times are app time (s): the client app starts at sim time commStart (1.0 s) = app time 0.",
     "dataSize is not set here: the program picks it from the profile (wifi5g 25,000,000 B, drone 20,000,000 B; ho_long 75,000,000 / 60,000,000).",
@@ -48,12 +49,14 @@
   "scenarios": {
     "none": {
       "desc": "no event: profile links unchanged for the whole run (baseline for the handover runs) (profile from defaults or --set profile=...)",
+      "desc_ko": "기준선: 핸드오버 이벤트 없음. 두 경로 모두 프로파일의 정상 값을 끝까지 유지하며, 다른 시나리오와 비교하는 기준",
       "params": {
         "scenario": "none"
       }
     },
     "ho_fade": {
       "desc": "H1 soft HO: P0 degrades in 4 steps from hoStart over hoDur (hoDur/4 apart), back to normal at hoStart+hoDur+3 (profile from defaults or --set profile=...)",
+      "desc_ko": "H1 점진 열화(소프트 핸드오버): 2.0 s부터 0.5 s 간격 4단계로 P0가 나빠지고(끊기지는 않음), 7.0 s에 정상 복구. P1은 계속 정상",
       "params": {
         "scenario": "ho_fade",
         "hoStart": 2.0
@@ -61,6 +64,7 @@
     },
     "ho_blackout": {
       "desc": "H2 BBM: P0 cut both ways (loss 1) at hoStart, normal again at hoStart+hoDur (profile from defaults or --set profile=...)",
+      "desc_ko": "H2 급단절(BBM, 끊긴 뒤 전환): 2.0 s에 P0가 양방향 완전 단절, hoDur(기본 2.0 s) 뒤인 4.0 s에 정상 복구. P1은 계속 정상",
       "params": {
         "scenario": "ho_blackout",
         "hoStart": 2.0
@@ -68,6 +72,7 @@
     },
     "ho_mbb_emul": {
       "desc": "H3 MBB by link emulation (no path add/remove): P1 weak 5G from 0 s, normal at hoStart, P0 to last ho_fade step at hoStart+hoDur, P0 cut at hoStart+hoDur+1 (no recovery) (profile from defaults or --set profile=...)",
+      "desc_ko": "H3 MBB 에뮬레이션(새 경로를 먼저 살린 뒤 전환, 실제 경로 추가·제거는 없음): 0 s부터 P1이 약한 5G(1 Mbps·100 ms), 2.0 s에 P1 정상, 4.0 s에 P0 급열화, 5.0 s에 P0 단절(복구 없음)",
       "params": {
         "scenario": "ho_mbb_emul",
         "hoStart": 2.0
@@ -75,6 +80,7 @@
     },
     "ho_long": {
       "desc": "H4 long transfer: P0 ho_fade step 2 at hoStart, cut at hoStart+10, step 2 again at hoStart+10+hoDur, P1 shield (wifi5g 2.5 Mbps/72 ms/6% loss, drone 2 Mbps/90 ms/6%; degraded, not a cut) + P0 normal at hoStart+20 (week 4) (profile from defaults or --set profile=...)",
+      "desc_ko": "H4 장시간 전송(4주차): 5 s에 P0 열화, 15 s에 P0 단절, 17 s에 열화 상태로 다시 연결, 25 s에 P0 정상 복귀와 동시에 P1이 차폐로 열화(단절 아님)",
       "params": {
         "scenario": "ho_long",
         "hoStart": 5.0
@@ -83,6 +89,7 @@
     "wifi5g_none": {
       "base": "none",
       "desc": "wifi5g: none",
+      "desc_ko": "wifi5g(정상: P0 Wi-Fi 25 Mbps·5 ms, P1 5G 15 Mbps·20 ms) + none: 이벤트 없는 기준선",
       "params": {
         "profile": "wifi5g"
       }
@@ -90,6 +97,7 @@
     "wifi5g_ho_fade": {
       "base": "ho_fade",
       "desc": "wifi5g: ho_fade",
+      "desc_ko": "wifi5g(정상: P0 Wi-Fi 25 Mbps·5 ms, P1 5G 15 Mbps·20 ms) + ho_fade: P0가 18→10→4→1 Mbps로 단계별 열화 뒤 7.0 s 복구",
       "params": {
         "profile": "wifi5g"
       }
@@ -97,6 +105,7 @@
     "wifi5g_ho_blackout": {
       "base": "ho_blackout",
       "desc": "wifi5g: ho_blackout",
+      "desc_ko": "wifi5g(정상: P0 Wi-Fi 25 Mbps·5 ms, P1 5G 15 Mbps·20 ms) + ho_blackout: P0가 2.0~4.0 s 완전 단절",
       "params": {
         "profile": "wifi5g"
       }
@@ -104,6 +113,7 @@
     "wifi5g_ho_mbb_emul": {
       "base": "ho_mbb_emul",
       "desc": "wifi5g: ho_mbb_emul",
+      "desc_ko": "wifi5g(정상: P0 Wi-Fi 25 Mbps·5 ms, P1 5G 15 Mbps·20 ms) + ho_mbb_emul: P1을 먼저 살리고(2.0 s) P0를 1 Mbps로 낮춘 뒤(4.0 s) 끊음(5.0 s)",
       "params": {
         "profile": "wifi5g"
       }
@@ -111,6 +121,7 @@
     "drone_none": {
       "base": "none",
       "desc": "drone: none",
+      "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + none: 이벤트 없는 기준선",
       "params": {
         "profile": "drone"
       }
@@ -118,6 +129,7 @@
     "drone_ho_fade": {
       "base": "ho_fade",
       "desc": "drone: ho_fade",
+      "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + ho_fade: P0가 14→7→2→0.5 Mbps로 단계별 열화 뒤 7.0 s 복구",
       "params": {
         "profile": "drone"
       }
@@ -125,6 +137,7 @@
     "drone_ho_blackout": {
       "base": "ho_blackout",
       "desc": "drone: ho_blackout",
+      "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + ho_blackout: P0가 2.0~4.0 s 완전 단절",
       "params": {
         "profile": "drone"
       }
@@ -132,6 +145,7 @@
     "drone_ho_mbb_emul": {
       "base": "ho_mbb_emul",
       "desc": "drone: ho_mbb_emul",
+      "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + ho_mbb_emul: P1을 먼저 살리고(2.0 s) P0를 0.5 Mbps로 낮춘 뒤(4.0 s) 끊음(5.0 s)",
       "params": {
         "profile": "drone"
       }
@@ -139,6 +153,7 @@
     "wifi5g_ho_blackout_d0.5": {
       "base": "ho_blackout",
       "desc": "wifi5g: ho_blackout, cut length hoDur=0.5 s",
+      "desc_ko": "wifi5g + ho_blackout 단절 길이 민감도: P0 단절 0.5 s(순간 차폐), 2.0~2.5 s",
       "params": {
         "profile": "wifi5g",
         "hoDur": 0.5
@@ -147,6 +162,7 @@
     "wifi5g_ho_blackout_d2.0": {
       "base": "ho_blackout",
       "desc": "wifi5g: ho_blackout, cut length hoDur=2.0 s",
+      "desc_ko": "wifi5g + ho_blackout 단절 길이 민감도: P0 단절 2.0 s(중기, 기본값), 2.0~4.0 s",
       "params": {
         "profile": "wifi5g",
         "hoDur": 2.0
@@ -155,6 +171,7 @@
     "wifi5g_ho_blackout_d4.0": {
       "base": "ho_blackout",
       "desc": "wifi5g: ho_blackout, cut length hoDur=4.0 s",
+      "desc_ko": "wifi5g + ho_blackout 단절 길이 민감도: P0 단절 4.0 s(장기), 2.0~6.0 s",
       "params": {
         "profile": "wifi5g",
         "hoDur": 4.0
@@ -163,6 +180,7 @@
     "drone_ho_blackout_d0.5": {
       "base": "ho_blackout",
       "desc": "drone: ho_blackout, cut length hoDur=0.5 s",
+      "desc_ko": "drone + ho_blackout 단절 길이 민감도: P0 단절 0.5 s(순간 차폐), 2.0~2.5 s",
       "params": {
         "profile": "drone",
         "hoDur": 0.5
@@ -171,6 +189,7 @@
     "drone_ho_blackout_d2.0": {
       "base": "ho_blackout",
       "desc": "drone: ho_blackout, cut length hoDur=2.0 s",
+      "desc_ko": "drone + ho_blackout 단절 길이 민감도: P0 단절 2.0 s(중기, 기본값), 2.0~4.0 s",
       "params": {
         "profile": "drone",
         "hoDur": 2.0
@@ -179,6 +198,7 @@
     "drone_ho_blackout_d4.0": {
       "base": "ho_blackout",
       "desc": "drone: ho_blackout, cut length hoDur=4.0 s",
+      "desc_ko": "drone + ho_blackout 단절 길이 민감도: P0 단절 4.0 s(장기), 2.0~6.0 s",
       "params": {
         "profile": "drone",
         "hoDur": 4.0
