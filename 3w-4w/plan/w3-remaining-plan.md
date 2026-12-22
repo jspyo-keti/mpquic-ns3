@@ -24,8 +24,8 @@
 | 100 ms 시계열과 요약 지표(Layer A/B) | 구현 완료(2026-12-22) | 5-seed에 적용(Task 6) |
 | 프로파일 2개, H1~H3, `run_sweep.py` | 완료 | H3은 경로 추가·제거 없는 에뮬레이션(사용자 결정). 세미나 안건 |
 | 7종 × H1~H3 × 5-seed, 대표 seed 시계열 그림 1세트 | 일부 | 280회 완료, 3단 플롯은 wifi5g RR·MinRTT seed 1만 있음. 새 로그로 5-seed 재실행(Task 6) |
-| (7절) 중간 세미나 자료 | 작성 완료(2026-12-22, `docs/w3-seminar.md`) | 5-seed 재실행 뒤 수치 갱신 |
-| (6절) 결과 폴더·주간 보고 | 일부 | 주간 보고는 작성 완료(`docs/w3-weekly-report.md`). `YYYYMMDD_w3_handover/` 폴더와 요약 메모(Task 6) |
+| (7절) 중간 세미나 자료 | 작성 완료(2026-12-22, `docs/report/w3-seminar.md`) | 5-seed 재실행 뒤 수치 갱신 |
+| (6절) 결과 폴더·주간 보고 | 일부 | 주간 보고는 작성 완료(`docs/report/w3-weekly-report.md`). `YYYYMMDD_w3_handover/` 폴더와 요약 메모(Task 6) |
 
 **3주차가 아닌 것** (지시서 기준 4주차): 단절 길이 민감도(`w3-sens`), `ho_long`, 30-seed, `stats.py` 짝 비교표, 스케줄러 약점 1페이지.
 
@@ -154,7 +154,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 
 ### Task 3: 스케줄러 ID 7 `FIXED_RATIO`
 
-> **완료 (2026-12-22).** 계획과 달라진 점: 기본 동작을 '다른 경로로 넘김'(B안)에서 '기다림'(C안)으로 바꿨다. B안은 목표 비율이 결과에 전혀 반영되지 않아 코드에서 삭제했다. 결과는 `docs/fixed-ratio-check.md`.
+> **완료 (2026-12-22).** 계획과 달라진 점: 기본 동작을 '다른 경로로 넘김'(B안)에서 '기다림'(C안)으로 바꿨다. B안은 목표 비율이 결과에 전혀 반영되지 않아 코드에서 삭제했다. 결과는 `docs/experiment/fixed-ratio-check.md`.
 
 **Files:**
 - Modify: `src/quic/model/mp-quic-scheduler.h`, `.cc`(enum, switch, 새 함수, 속성만)
@@ -181,7 +181,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 ### Task 4: 고정 비율 검증과 괴리 원인
 
 **Files:**
-- Create: `3w-4w/docs/fixed-ratio-check.md`
+- Create: `3w-4w/docs/experiment/fixed-ratio-check.md`
 
 실험: 그룹 `w3-ratio` = {wifi5g, drone} × `none` × 비율 {100:0, 70:30, 50:50, 30:70, 0:100}, FixedRatio, seed 1~5 = 50회. OLIA 영향을 보기 위해 `--set CcType=0`으로 50회 더. 핸드오버 시나리오는 6·10번 버그와 섞이므로 쓰지 않는다.
 
@@ -227,7 +227,7 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 ### Task 8: 중간 세미나 자료와 주간 보고
 
 **Files:**
-- Create: `3w-4w/docs/w3-seminar.md`, `3w-4w/docs/w3-weekly-report.md`
+- Create: `3w-4w/docs/report/w3-seminar.md`, `3w-4w/docs/report/w3-weekly-report.md`
 
 - [x] **8-1** 코드 제약 공유: 경로 전환, `ReTxTimeout`, `MP_ACK`, 버그 1~13번 한 줄 요약
 - [x] **8-2** 워크스루: H1~H3마다 3단 플롯 1장(파일 경로)과 전환 지연·stall이 생긴 시각

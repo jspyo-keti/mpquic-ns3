@@ -5,6 +5,11 @@
 
 ## 문서
 
+- `docs/`: 코드 사전 점검 문서(`handover-code-check-*`)만 둔다
+- `docs/experiment/`: 실험 결과를 점검한 문서
+- `docs/report/`: 세미나 자료와 주간 보고
+- `plan/`: 설계와 작업 계획
+
 | 파일 | 내용 |
 |---|---|
 | `docs/handover-code-check-overview.md` | 전체 요약: 4항목 결론, 발견한 코드 이상, 1~2주차 degrade 결과 연계, 세미나 안건 |
@@ -13,13 +18,13 @@
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
 | `docs/handover-code-check-bug.md` | 코드 이상 1~13번(재현 조건, 원인, 영향, 수정안). 10~13번은 3주차 5-seed 실행에서 찾음 |
-| `docs/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
-| `docs/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
-| `docs/w3-weekly-report.md` | 3주차 주간 보고 |
-| `docs/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
+| `docs/experiment/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
+| `docs/experiment/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
+| `docs/report/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
+| `docs/report/w3-weekly-report.md` | 3주차 주간 보고 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
-| `plan/w3-remaining-plan.md` | 3주차 남은 작업 분석과 계획(Task 1~9) |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
+| `plan/w3-remaining-plan.md` | 3주차 남은 작업 분석과 계획(Task 1~9) |
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
@@ -129,7 +134,7 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 
 - `ho_fade`도 5-seed에서 절반 이상이 `completed=0`으로 끝났다(wifi5g 19/35, drone 18/35 + 중단 1). 원인은 단절과 다르며 `docs/handover-code-check-bug.md` 10번에 적었다. `ho_fade`의 완료 시간은 완료한 seed만의 값이므로 완료 횟수와 같이 읽는다.
 - `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
-- `none` 기준선은 스케줄러마다 크게 다르다. RR·EAT·MinRTT-multi는 wifi5g P0를 18~20 Mbps까지 쓰지만, MinRTT·Peekaboo·BLEST·ECF는 8~14 Mbps만 쓴다(MinRTT는 seed 5개 모두 MinRTT-multi보다 1.4~2배 늦음). 프로그램 문제가 아니라 MinRTT 계열 스케줄러 동작이며, 그래서 MinRTT에서는 `none`이 `ho_fade`보다 늦게 끝날 수 있다. 핸드오버 영향은 같은 스케줄러·seed의 `none`과 비교한다. 자세한 표와 해석 규칙은 `docs/none-baseline-check.md`.
+- `none` 기준선은 스케줄러마다 크게 다르다. RR·EAT·MinRTT-multi는 wifi5g P0를 18~20 Mbps까지 쓰지만, MinRTT·Peekaboo·BLEST·ECF는 8~14 Mbps만 쓴다(MinRTT는 seed 5개 모두 MinRTT-multi보다 1.4~2배 늦음). 프로그램 문제가 아니라 MinRTT 계열 스케줄러 동작이며, 그래서 MinRTT에서는 `none`이 `ho_fade`보다 늦게 끝날 수 있다. 핸드오버 영향은 같은 스케줄러·seed의 `none`과 비교한다. 자세한 표와 해석 규칙은 `docs/experiment/none-baseline-check.md`.
 
 ### 미정 사항
 
