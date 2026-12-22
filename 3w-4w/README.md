@@ -17,7 +17,7 @@
 | `docs/handover-code-check-2.md` | ② 타임아웃 재전송 경로: 손실 경로로만 재전송, TLP·RTO, 타이머 계산 오류(XOR 백오프 등) |
 | `docs/handover-code-check-3.md` | ③ MP_ACK 반환 경로: 받은 경로로만 ACK, 급단절 때 예상 흐름 |
 | `docs/handover-code-check-4.md` | ④ 시계열 변수: Trace로 얻을 수 있는 것과 추가 계측이 필요한 것 |
-| `docs/handover-code-check-bug.md` | 코드 이상 1~13번(재현 조건, 원인, 영향, 수정안). 10~13번은 3주차 5-seed 실행에서 찾음 |
+| `docs/handover-code-check-bug.md` | 코드 이상 1~15번(재현 조건, 원인, 영향, 수정안). 10~13번은 3주차 5-seed 실행에서, 14~15번은 발표 자료의 추가 확인 항목에서 옴 |
 | `docs/experiment/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
 | `docs/experiment/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `docs/report/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
