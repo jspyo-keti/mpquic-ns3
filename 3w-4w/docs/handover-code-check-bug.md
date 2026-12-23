@@ -434,6 +434,8 @@ mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --
 
 ## 12. 초기화되지 않은 OLIA 변수: 같은 seed인데 결과가 달라짐
 
+> **수정됨**(2026-12-23, #41). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/41-olia-init.md`
+
 `QuicSocketState`의 `m_bytesBeforeLost1`, `m_bytesBeforeLost2`(`quic-socket-base.h` 139~140)를 생성자가 초기화하지 않는다. `GetOliaAlpha`(`quic-socket-base.cc` 3364)가 두 값 중 큰 값으로 가장 좋은 경로를 고르므로, 그 경로에서 손실이 두 번 나서 두 값이 모두 바뀔 때까지 메모리에 남아 있던 값이 cwnd에 영향을 준다.
 
 앱 0.026 s의 P1 `m_bytesBeforeLost2`는 실행마다 865072752, 1425430128, 1083274864 등으로 달랐고 P0는 0이었다.

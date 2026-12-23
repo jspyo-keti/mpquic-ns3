@@ -2973,3 +2973,7 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 - 전후 비교: 시나리오 4종 × 프로파일 2개 × 스케줄러 8종(seed 1, 6초)과 four-path 2건, 합계 66조건. 62조건은 `summary.csv`의 실행 소요 시간 말고는 모든 출력 파일이 같다(`summary.csv`의 열은 7조건만 직접 대조).
 - 나머지 4조건(drone `ho_mbb_emul` RR, MinRTT, Peekaboo, MinRTT-multi)은 12번 버그(#41) 때문에 수정 전 코드도 결과가 흔들린다. 새로 할당한 메모리를 0으로 고정하면(`MALLOC_PERTURB_=255`) 이 시나리오의 스케줄러 8종 모두 전후가 같다(각 4회).
 - `quic-header`, `quic-tx-buffer` 시험은 실패하지만 수정 전에도 실패한다.
+
+## 버그 수정 기록의 위치
+
+#41부터의 `src/quic` 버그 수정은 이슈마다 `docs/fix/<이슈>-<이름>.md`에 before/after 코드와 검증 결과를 적는다. 진행 현황은 `plan/w3-bug-fix-plan.md`.
