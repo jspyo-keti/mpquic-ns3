@@ -21,7 +21,7 @@
 |---|---|---|
 | 코드 제약 4항목 점검 문서 | 완료 | 없음(11~15번 원인 기록 완료, 2026-12-22) |
 | ID 7 등록·고정 비율 검증, RTT 비대칭 괴리 원인 | 완료(2026-12-23, RTT 비교 실험 추가) | 세미나 안건으로 TLP 처리 방향 |
-| 100 ms 시계열과 요약 지표(Layer A/B) | 구현 완료(2026-12-22) | 5-seed에 적용(Task 6) |
+| 100 ms 시계열과 요약 지표(Layer A/B) | 완료(2026-12-22) | 없음 |
 | 프로파일 2개, H1~H3, `run_sweep.py` | 완료 | H3은 경로 추가·제거 없는 에뮬레이션(사용자 결정). 세미나 안건 |
 | 7종 × H1~H3 × 5-seed, 대표 seed 시계열 그림 1세트 | 완료(2026-12-23) | 없음. `results/20261222_w3_summary/2a_check_runs.png`, `2b_series_*.png` |
 | (7절) 중간 세미나 자료 | 작성 완료(2026-12-22, `docs/report/w3-seminar.md`) | 5-seed 재실행 뒤 수치 갱신 |
@@ -207,10 +207,10 @@ P1이 계속 받고 있어도 앞쪽 P0 데이터가 비어 앱으로 넘어가�
 **Files:**
 - Create: `3w-4w/results/<YYYYMMDD>_w3_handover/README.md`(결과 폴더라 git에는 넣지 않음)
 
-- [ ] **6-1** `run_sweep.py --group w3-check --seeds 1-5 --out results/<YYYYMMDD>_w3_handover`(280회)
-- [ ] **6-2** 시각화: `--seeds 1 --viz --out results/<YYYYMMDD>_w3_handover_viz`(56회)
-- [ ] **6-3** `kpi.py`, `plot_sweep.py`, H1~H3 × 7종 × 프로파일 2개 seed 1의 3단 플롯(42장)
-- [ ] **6-4** 확인: 완료·미완료·실패 수를 이번 5-seed(101/178/1)와 비교하고, 다르면 이유를 적음
+- [x] **6-1** `run_sweep.py --group w3-check --seeds 1-5 --out results/<YYYYMMDD>_w3_handover`(280회)
+- [x] **6-2** 시각화(6-1을 `--viz`로 실행해 함께 끝냄): `--seeds 1 --viz --out results/<YYYYMMDD>_w3_handover_viz`(56회)
+- [x] **6-3** `kpi.py`, `plot_sweep.py`, H1~H3 × 7종 × 프로파일 2개 seed 1의 3단 플롯(42장)
+- [x] **6-4** 확인: 완료·미완료·실패 수를 이번 5-seed(101/178/1)와 비교하고, 다르면 이유를 적음
 - [ ] **6-5** 폴더 `README.md`: 커밋 해시, 전체 명령, 핵심 수치, 파일 안내
 
 예상 실행 시간: 39분 + 9분(2026-12-22 실측과 같은 조건).
