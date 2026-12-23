@@ -137,7 +137,7 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
   - `runs.csv`: 실행마다 1줄(`status` ok / incomplete / failed / timeout, `wall_s`, `summary.csv` 열).
   - `meta.json`: 실행 명령, 커밋 해시, 시나리오 값.
   - `raw/<시나리오>__<스케줄러>__s<seed>/`: `summary.csv`, `events.csv`, `timeseries.csv`, `scheduler*-rx.txt`, `scheduler*-paths.txt`(failed·timeout은 stdout·stderr까지, `--viz`면 시각화 파일도).
-- 집계 그림: `python3 plot_sweep.py results/<YYYYMMDD>_w3-check` → `plots/`에 완료 시간, 완료 횟수, 수신량, 마지막 수신 시각, 경로 비율, `none` 대비 차이, 시간별 그림(`plots/timeseries/`), `summary.csv`·`summary.md`.
+- 집계 그림: `python3 plot_sweep.py results/<YYYYMMDD>_w3-check` → `plots/`에 완료 시간, 완료 횟수, 수신량, 마지막 수신 시각, 경로 비율, `none` 대비 차이, 시간별 그림(`plots/timeline/`은 실행마다 한 줄, `plots/timeseries/`는 seed 중앙값), `summary.csv`·`summary.md`.
 - 진행 확인: `wc -l results/<YYYYMMDD>_w3-check/runs.csv`(헤더 포함 281줄이면 끝), `tail -3 results/<YYYYMMDD>_w3-check/runs.csv`.
 - 중간에 끊겨도 같은 명령을 같은 날 다시 실행하면(또는 `--out`으로 같은 폴더를 주면) 이미 ok·incomplete인 실행은 건너뛴다.
 - `3w-4w/results/`는 `3w-4w/.gitignore`로 git에서 빠진다. 결과는 `git add`하지 않는다.
@@ -182,7 +182,7 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 ```bash
 cd /workspace/mpquic/3w-4w
 D=results/<날짜>_w3_handover
-python3 plot_sweep.py $D                           # 07_stall, 08_switch, 09_bad_path에 KPI 그림
+python3 plot_sweep.py $D                           # KPI 그림(07_stall, 08_switch, 09_bad_path)과 시간표 그림(timeline/)
 python3 kpi.py $D                                  # KPI만 다시 계산할 때 (sweep이 끝나면 자동으로 한 번 계산됨)
 python3 plot_3panel.py $D/raw/*_ho_*__s1 --out $D/plots/panel3
 ```
