@@ -451,12 +451,26 @@ QuicStreamBase::Recv (Ptr<Packet> frame, const QuicSubheader& sub, Address &addr
 
     //  std::cout<< Simulator::Now ().GetSeconds () << "--///--Received a frame on stream "<< m_streamId <<" with the size " << sub.GetLength ()<<" expected offset: "<<m_recvSize<<" actual offset:"<<sub.GetOffset ()<< " Buffer Size: " << m_rxBuffer->Size ()<<std::endl;
 
-      if (m_recvSize == sub.GetOffset ()) 
+      // A retransmission can have other frame boundaries: cut the part that was already delivered
+      uint64_t frameOffset;
+      uint32_t frameLength;
+      frameOffset = sub.GetOffset ();
+      frameLength = sub.GetLength ();
+      if (m_streamId != 0 && frameOffset < m_recvSize && frameOffset + frameLength > m_recvSize)
+        {
+          const uint32_t delivered = m_recvSize - frameOffset;
+          NS_LOG_INFO ("Cut " << delivered << " delivered bytes, frame offset " << frameOffset);
+          frame->RemoveAtStart (delivered);
+          frameOffset += delivered;
+          frameLength -= delivered;
+        }
+
+      if (m_recvSize == frameOffset)
         {
 
-          NS_LOG_INFO ("Received a frame with the correct order of size " << sub.GetLength ());
+          NS_LOG_INFO ("Received a frame with the correct order of size " << frameLength);
          
-          m_recvSize += sub.GetLength ();
+          m_recvSize += frameLength;
 
           if (m_maxAdvertisedData == 0 || m_recvSize + m_rxBuffer->Available () > m_maxAdvertisedData + m_maxDataInterval)
             {
@@ -470,15 +484,12 @@ QuicStreamBase::Recv (Ptr<Packet> frame, const QuicSubheader& sub, Address &addr
 
           NS_LOG_LOGIC ("Try to Flush RxBuffer if Available - offset " << m_recvSize);
           // check if the packets in the RX buffer can be released (in order release)
-          std::pair<uint64_t, uint64_t> offSetLength = m_rxBuffer->GetDeliverable (m_recvSize);
-          NS_LOG_LOGIC ("Extracting " << offSetLength.second << " bytes from RxBuffer");
-          if (offSetLength.second > 0)
+          Ptr<Packet> payload = m_rxBuffer->ExtractFrom (m_recvSize);
+          if (payload)
             {
-              Ptr<Packet> payload = m_rxBuffer->Extract (offSetLength.second);
-              m_recvSize += offSetLength.second;
-              if (payload) {
-                frame->AddAtEnd (payload);
-              }
+              NS_LOG_LOGIC ("Extracted " << payload->GetSize () << " bytes from RxBuffer");
+              m_recvSize += payload->GetSize ();
+              frame->AddAtEnd (payload);
             }
           NS_LOG_LOGIC ("Flushed RxBuffer - new offset " << m_recvSize << ", " << m_rxBuffer->Available () << "bytes available");
           SetStreamStateRecvIf (m_streamStateRecv == SIZE_KNOWN and m_rxBuffer->Size () == 0, DATA_RECVD);
@@ -505,6 +516,11 @@ QuicStreamBase::Recv (Ptr<Packet> frame, const QuicSubheader& sub, Address &addr
             {
               SetMaxStreamData (sub.GetMaxStreamData ());
               NS_LOG_LOGIC ("Received window set to offset " << sub.GetMaxStreamData ());
+            }
+          if (frameOffset < m_recvSize)
+            {
+              NS_LOG_INFO ("Drop delivered frame, offset " << frameOffset << " size " << frameLength);
+              break;
             }
           NS_LOG_INFO ("Buffering unordered received frame - offset " << m_recvSize << ", frame offset " << sub.GetOffset ());
           // std::cout<<"quic-stream-base.cc  Buffering unordered received frame of size " << sub.GetLength () <<" m_recvSize: "<<m_recvSize<< ", frame offset " << sub.GetOffset ()<<std::endl;

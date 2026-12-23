@@ -124,6 +124,7 @@ QuicStreamRxBuffer::Add (Ptr<Packet> p, const QuicSubheader& sub)
               m_finalSize = sub.GetOffset () + p->GetSize ();
               m_recvFin = true;
               m_streamRecvList.insert (m_streamRecvList.end (), item);
+              m_numBytesInBuffer += p->GetSize ();
               return true;
             }
 
@@ -134,6 +135,15 @@ QuicStreamRxBuffer::Add (Ptr<Packet> p, const QuicSubheader& sub)
             {
               if (item->m_offset == (*it)->m_offset)
                 {
+                  if (p->GetSize () > (*it)->m_packet->GetSize ())
+                    {
+                      // same start but longer: keep the longer one
+                      m_numBytesInBuffer += p->GetSize () - (*it)->m_packet->GetSize ();
+                      (*it)->m_packet = item->m_packet;
+                      delete item;
+                      return true;
+                    }
+                  delete item;
                   // Duplicate packet
                   NS_LOG_WARN ("Discarded duplicate packet.");
                   return false;
@@ -219,6 +229,35 @@ QuicStreamRxBuffer::Extract (uint32_t maxSize)
     }
 
   return outPkt;
+}
+
+Ptr<Packet>
+QuicStreamRxBuffer::ExtractFrom (uint64_t offset)
+{
+  NS_LOG_FUNCTION (this << offset);
+
+  Ptr<Packet> outPkt = Create<Packet> ();
+  auto it = m_streamRecvList.begin ();
+  while (it != m_streamRecvList.end () && (*it)->m_offset <= offset)
+    {
+      QuicStreamRxItem *item = *it;
+      const uint32_t size = item->m_packet->GetSize ();
+      const uint64_t end = item->m_offset + size;
+      if (end > offset)
+        {
+          item->m_packet->RemoveAtStart (offset - item->m_offset);     // part already delivered
+          outPkt->AddAtEnd (item->m_packet);
+          offset = end;
+        }
+      else
+        {
+          NS_LOG_INFO ("Drop delivered frame, offset " << item->m_offset << " size " << size);
+        }
+      m_numBytesInBuffer -= size;
+      it = m_streamRecvList.erase (it);
+      delete item;
+    }
+  return outPkt->GetSize () > 0 ? outPkt : 0;
 }
 
 std::pair<uint64_t, uint64_t>

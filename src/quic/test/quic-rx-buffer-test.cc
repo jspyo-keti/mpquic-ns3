@@ -22,6 +22,9 @@
  *          
  */
 
+#include <algorithm>
+#include <vector>
+
 #include "ns3/test.h"
 #include "ns3/packet.h"
 #include "ns3/log.h"
@@ -70,6 +73,11 @@ private:
    */
   void
   TestStreamExtract ();
+  /**
+   * \brief Test ExtractFrom with retransmissions that have other frame boundaries (issue #45)
+   */
+  void
+  TestStreamExtractFrom ();
 };
 
 QuicRxBufferTestCase::QuicRxBufferTestCase () :
@@ -115,6 +123,13 @@ QuicRxBufferTestCase::DoRun ()
    * -> check correctness of buffer application size and available size
    */
   TestStreamExtract ();
+
+  /*
+   * Test the extraction from an offset:
+   * -> delivered frames are dropped, partly delivered frames are cut
+   * -> the content is the stream content, not only the right number of bytes
+   */
+  TestStreamExtractFrom ();
 }
 
 void
@@ -359,6 +374,66 @@ QuicRxBufferTestCase::TestStreamExtract ()
   NS_TEST_ASSERT_MSG_EQ(outPkt, 0, "Failed to extract packets");
   NS_TEST_ASSERT_MSG_EQ(rxBuf.Available (), 18000, "Wrong available data size");
   NS_TEST_ASSERT_MSG_EQ(rxBuf.Size (), 0, "Wrong buffer size");
+}
+
+void
+QuicRxBufferTestCase::TestStreamExtractFrom ()
+{
+  // byte i of the stream is i % 251
+  std::vector<uint8_t> stream (10000);
+  for (uint32_t i = 0; i < stream.size (); i++)
+    {
+      stream[i] = i % 251;
+    }
+  QuicStreamRxBuffer rxBuf;
+  rxBuf.SetMaxBufferSize (18000);
+  auto add = [&] (uint32_t offset, uint32_t size, bool fin) {
+      return rxBuf.Add (Create<Packet> (&stream[offset], size),
+                        QuicSubheader::CreateStreamSubHeader (1, offset, size, offset != 0, true, fin));
+    };
+  auto extract = [&] (uint32_t offset, uint32_t size) {
+      Ptr<Packet> p = rxBuf.ExtractFrom (offset);
+      if (size == 0)
+        {
+          NS_TEST_ASSERT_MSG_EQ (p, 0, "nothing in order at offset " << offset);
+          return;
+        }
+      NS_TEST_ASSERT_MSG_NE (p, 0, "data in order at offset " << offset);
+      NS_TEST_ASSERT_MSG_EQ (p->GetSize (), size, "size from offset " << offset);
+      std::vector<uint8_t> got (size);
+      p->CopyData (got.data (), size);
+      NS_TEST_ASSERT_MSG_EQ (std::equal (got.begin (), got.end (), stream.begin () + offset), true,
+                             "content from offset " << offset);
+    };
+
+  // stale frames 0-300 and 300-500 in front of 1000-2000 and 2000-3400
+  add (0, 300, false);
+  add (300, 200, false);
+  add (1000, 1000, false);
+  add (2000, 1400, false);
+  extract (500, 0);                                       // hole at 500
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 2400, "stale frames are gone");
+  extract (1000, 2400);
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 0, "buffer empty");
+
+  // frames that overlap the delivered part and each other
+  add (3000, 1000, false);                                // 3000-4000, delivered up to 3400
+  add (3500, 200, false);                                 // inside the first one
+  add (3900, 600, false);                                 // 3900-4500
+  add (5000, 100, false);                                 // after a hole
+  extract (3400, 1100);
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 100, "only the frame after the hole is left");
+
+  // same start, longer frame: the longer one counts
+  add (5000, 400, false);
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 400, "longer frame replaces the shorter one");
+  add (5000, 50, false);
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 400, "shorter duplicate is ignored");
+  add (5400, 600, true);                                  // last frame of the stream
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 1000, "last frame counts too");
+  extract (5000, 1000);
+  NS_TEST_ASSERT_MSG_EQ (rxBuf.Size (), 0, "buffer empty");
+  extract (6000, 0);
 }
 
 void
