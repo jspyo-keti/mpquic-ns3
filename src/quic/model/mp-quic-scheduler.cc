@@ -163,7 +163,23 @@ MpQuicScheduler::GetNextPathIdToUse()
       
   }
 
-  return tosend;
+  // The schedulers work on positions in m_subflows (active paths only); the socket needs path ids.
+  std::vector<double> byPathId;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (byPathId.size () <= PathId (i))
+        {
+          byPathId.resize (PathId (i) + 1, 0.0);
+        }
+      byPathId[PathId (i)] = tosend[i];
+    }
+  return byPathId;
+}
+
+uint8_t
+MpQuicScheduler::PathId (uint8_t i) const
+{
+  return m_subflows[i]->m_flowId;
 }
 
 std::vector<double>
@@ -217,7 +233,7 @@ MpQuicScheduler::MinRtt()
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (fastPathId) > 0){
+  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
     m_lastUsedPathId = fastPathId;
   }else {
     m_lastUsedPathId = slowPathId;
@@ -271,13 +287,13 @@ MpQuicScheduler::Blest() //only allow two subflows
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (fastPathId) > 0){
+  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
     m_lastUsedPathId = fastPathId;
   } else {
     double_t rtts = rttS.GetSeconds()/rttF.GetSeconds();
     double_t cwndF = m_subflows[fastPathId]->m_tcb->m_cWnd/mss;
     double_t X = mss * (cwndF + (rtts-1)/2) * rtts;
-    double_t comp = m_socket->GetTxAvailable() - (m_socket->BytesInFlight(slowPathId)+mss);
+    double_t comp = m_socket->GetTxAvailable() - (m_socket->BytesInFlight(PathId (slowPathId))+mss);
     m_lambda = m_lambda + m_bVar;
     if(X * m_lambda > comp) { //not send on slow path
       m_lastUsedPathId = fastPathId;
@@ -326,7 +342,7 @@ MpQuicScheduler::Ecf() //only allow two subflows
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (fastPathId) > 0){
+  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
     m_lastUsedPathId = fastPathId;
   }else {
     uint32_t k = m_socket->GetBytesInBuffer();
@@ -359,29 +375,30 @@ MpQuicScheduler::Ecf() //only allow two subflows
  * The existing schedulers therefore use m_lastRtt; here we keep our own EWMA of m_lastRtt
  * (alpha = 1/8, RFC 6298), updated whenever a new sample value is observed.
  *
- * Index convention (same as the existing schedulers): index i of m_subflows (active subflows)
- * is used as the path id for m_socket->AvailableWindow (i) / BytesInFlight (i) and in the
- * returned vector.
+ * Index convention (all schedulers): index i and the returned vector are positions in m_subflows
+ * (active subflows). Socket calls and state kept between calls use PathId (i), because positions
+ * shift when a path becomes inactive. GetNextPathIdToUse converts the result to path ids.
  */
 double
 MpQuicScheduler::PathSrtt (uint8_t i)
 {
-  if (m_schedSrtt.size () < m_subflows.size ())
+  const uint8_t id = PathId (i);
+  if (m_schedSrtt.size () <= id)
     {
-      m_schedSrtt.resize (m_subflows.size (), 0.0);
-      m_schedLastSample.resize (m_subflows.size (), 0.0);
+      m_schedSrtt.resize (id + 1, 0.0);
+      m_schedLastSample.resize (id + 1, 0.0);
     }
   double sample = m_subflows[i]->m_tcb->m_lastRtt.Get ().GetSeconds ();
   if (sample <= 0)
     {
-      return m_schedSrtt[i];
+      return m_schedSrtt[id];
     }
-  if (sample != m_schedLastSample[i])
+  if (sample != m_schedLastSample[id])
     {
-      m_schedSrtt[i] = (m_schedSrtt[i] == 0) ? sample : 0.875 * m_schedSrtt[i] + 0.125 * sample;
-      m_schedLastSample[i] = sample;
+      m_schedSrtt[id] = (m_schedSrtt[id] == 0) ? sample : 0.875 * m_schedSrtt[id] + 0.125 * sample;
+      m_schedLastSample[id] = sample;
     }
-  return m_schedSrtt[i];
+  return m_schedSrtt[id];
 }
 
 /*
@@ -420,7 +437,7 @@ MpQuicScheduler::MinRttMulti ()
           bestAnyRtt = rtt;
           bestAny = i;
         }
-      if (m_socket->AvailableWindow (i) < mss)
+      if (m_socket->AvailableWindow (PathId (i)) < mss)
         {
           continue;
         }
@@ -482,7 +499,7 @@ MpQuicScheduler::Eat ()
     {
       srtt[j] = PathSrtt (j);
       cwnd[j] = std::max (1.0, std::floor (m_subflows[j]->m_tcb->m_cWnd.Get () / mss));   // packets
-      canSend[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);                        // Eq.(1), packets
+      canSend[j] = (int64_t) (m_socket->AvailableWindow (PathId (j)) / mss);                        // Eq.(1), packets
     }
 
   // virtual OTIAS assignment of the backlog, one packet at a time
@@ -595,7 +612,7 @@ MpQuicScheduler::Peekaboo()
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (fastPathId) > 0){
+  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
     m_lastUsedPathId = fastPathId;
   }else {
     for (int i = 0; i < 2; i++){
@@ -625,17 +642,30 @@ MpQuicScheduler::PeekabooReward(uint8_t pathId, Time lastActTime)
 {
   NS_LOG_FUNCTION (this);
   
-  rtt[pathId] = m_subflows[pathId]->m_tcb->m_lastRtt.Get().GetDouble();
+  Ptr<MpQuicSubFlow> sFlow;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (PathId (i) == pathId)
+        {
+          sFlow = m_subflows[i];
+        }
+    }
+  if (!sFlow)
+    {
+      return;     // not among the active paths of the last scheduling decision
+    }
+
+  rtt[pathId] = sFlow->m_tcb->m_lastRtt.Get().GetDouble();
   if (rtt[0]==0) rtt[0] = 10;     // initialize rtt0 with 20ms
   if (rtt[1]==0) rtt[1] = 10;     // initialize rtt0 with 20ms
   if(pathId == 0){
-    peek_x[0] = m_subflows[pathId]->m_tcb->m_cWnd.Get()/rtt[pathId];
-    peek_x[1] = m_subflows[pathId]->m_tcb->m_bytesInFlight.Get()/rtt[pathId];
-    peek_x[2] = m_subflows[pathId]->m_tcb->m_cWnd.Get()/rtt[pathId];
+    peek_x[0] = sFlow->m_tcb->m_cWnd.Get()/rtt[pathId];
+    peek_x[1] = sFlow->m_tcb->m_bytesInFlight.Get()/rtt[pathId];
+    peek_x[2] = sFlow->m_tcb->m_cWnd.Get()/rtt[pathId];
   } else{
-    peek_x[3] = m_subflows[pathId]->m_tcb->m_cWnd.Get()/rtt[pathId];
-    peek_x[4] = m_subflows[pathId]->m_tcb->m_bytesInFlight.Get()/rtt[pathId];
-    peek_x[5] = m_subflows[pathId]->m_tcb->m_cWnd.Get()/rtt[pathId];
+    peek_x[3] = sFlow->m_tcb->m_cWnd.Get()/rtt[pathId];
+    peek_x[4] = sFlow->m_tcb->m_bytesInFlight.Get()/rtt[pathId];
+    peek_x[5] = sFlow->m_tcb->m_cWnd.Get()/rtt[pathId];
   }
 
 
@@ -744,14 +774,17 @@ MpQuicScheduler::FixedRatio ()
       tosend[0] = 1.0;     // the only active path, whatever its target
       return tosend;
     }
-  if (m_ratioTarget.size () < n)
+  for (uint32_t j = 0; j < n; j++)
     {
-      NS_FATAL_ERROR ("TargetRatio '" << m_ratioText << "' has fewer values than the " << n << " active paths");
+      if (m_ratioTarget.size () <= PathId (j))
+        {
+          NS_FATAL_ERROR ("TargetRatio '" << m_ratioText << "' has no value for path " << (int) PathId (j));
+        }
     }
-  if (m_ratioAssigned.size () < n)
+  if (m_ratioAssigned.size () < m_ratioTarget.size ())
     {
-      m_ratioAssigned.resize (n, 0);
-      m_ratioBase.resize (n, 0);
+      m_ratioAssigned.resize (m_ratioTarget.size (), 0);
+      m_ratioBase.resize (m_ratioTarget.size (), 0);
     }
 
   const double mss = m_socket->GetSegSize ();
@@ -760,8 +793,8 @@ MpQuicScheduler::FixedRatio ()
   uint64_t total = 0;       // packets assigned since the target was set
   for (uint32_t j = 0; j < n; j++)
     {
-      room[j] = (int64_t) (m_socket->AvailableWindow (j) / mss);
-      total += m_ratioAssigned[j] - m_ratioBase[j];
+      room[j] = (int64_t) (m_socket->AvailableWindow (PathId (j)) / mss);
+      total += m_ratioAssigned[PathId (j)] - m_ratioBase[PathId (j)];
     }
 
   // furthest behind its target among paths with target > 0
@@ -770,11 +803,12 @@ MpQuicScheduler::FixedRatio ()
     double bestLag = 0;
     for (uint32_t j = 0; j < n; j++)
       {
-        if (m_ratioTarget[j] <= 0)
+        const uint8_t id = PathId (j);
+        if (m_ratioTarget[id] <= 0)
           {
             continue;
           }
-        double lag = m_ratioTarget[j] * (total + 1) - (m_ratioAssigned[j] - m_ratioBase[j]);
+        double lag = m_ratioTarget[id] * (total + 1) - (m_ratioAssigned[id] - m_ratioBase[id]);
         if (best < 0 || lag > bestLag)
           {
             best = j;
@@ -792,7 +826,7 @@ MpQuicScheduler::FixedRatio ()
           break;
         }
       now[j]++;
-      m_ratioAssigned[j]++;
+      m_ratioAssigned[PathId (j)]++;
       total++;
     }
 
