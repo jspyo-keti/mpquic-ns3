@@ -2890,3 +2890,16 @@ FixedRatio는 목표 경로의 창이 차면 항상 기다린다. `--ratioMode`,
 - `plot_timeline.py`, `plot_style.py`: 새 파일. 시험 `tests/test_time_charts.py`.
 - 확인: 그림의 빨간 구간 길이가 KPI `stall_dur_s`와 핸드오버 실행 209회 모두 같다.
 - `timeseries/`의 중앙값 그림은 그대로 만든다. 완료와 멈춤이 섞인 시나리오에서는 `timeline/`을 본다.
+
+## 통과 기준 요약 그림과 RTT 비교 실험 (브랜치 feat/w3-criteria-charts)
+
+통과 기준 2개(ID 7 비율 검증, 7종 × H1~H3 × 5-seed)의 결과가 여러 파일에 흩어져 있어 `plot_w3_summary.py`로 모았다. `src/`, `scratch/`는 바꾸지 않았다.
+
+| 그림 (`results/20261222_w3_summary/`) | 답하는 질문 |
+|---|---|
+| `1a_id7_ratio.png` | 스케줄러가 목표대로 배정했나, 차이는 어디서 생기나 |
+| `1b_id7_rtt.png` | RTT 비대칭이 괴리에 어떤 영향을 주나 |
+| `2a_check_runs.png` | 280회가 각각 어떻게 끝났고 얼마나 걸렸나 |
+| `2b_series_wifi5g.png`, `2b_series_drone.png` | 대표 seed 1의 시계열, 7종 × H1~H3 한 장 |
+
+RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만 환경 변수로 바꿔 돌렸다. 차이(`topology.diff`)와 명령(`run.sh`)은 `results/20261222_w3_ratio_rtt/`에 있다.
