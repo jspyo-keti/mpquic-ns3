@@ -12,8 +12,9 @@
 |---|---|---|---|---|---|
 | 0 | #51 | 7, 9 | 경로 번호, 경로별 Trace | 없음 | 완료(PR #54) |
 | 1 | #41 | 12 | OLIA 변수 초기화 | 같은 명령의 결과가 고정됨 | 완료 |
-| 2 | #44 | 11 | 재전송 패킷에 옛 ACK 누적 | 280회 중 강제 종료 1회 | 대기 |
+| 2 | #44 | 11 | 재전송 패킷에 옛 ACK 누적 | 280회 중 강제 종료 1회 | 완료 |
 | 3 | #45 | 16 | 수신 버퍼 데이터 유실 | 280회 중 조기 종료 1회 | 대기 |
+| 3-1 | #57 | 17 | 손실 데이터를 한 패킷으로 재전송(#44 확인 중 발견) | 여러 개를 잃었을 때 IP 조각 | 대기 |
 | 4 | #46 | 4 | SRTT·RTTVAR 정수 나눗셈 | 타이머 길이 | 대기 |
 | 5 | #47 | 1, 2, 3, 5 | 타이머 식의 연산자 오류 | 타이머 길이. 1번은 #42 뒤에 드러남 | 대기 |
 | 6 | #42 | 6 | 단절 뒤 타이머가 꺼짐 | H2·H3 140회 | 대기 |
@@ -63,8 +64,8 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 ### 4.2 #44 재전송 패킷의 ACK 누적
 - 파일: `model/quic-socket-tx-buffer.cc`(`NextStream0Sequence`, `NextSequence`)
 - 수정: 저장한 패킷이 아니라 복사본(`Copy ()`)을 돌려준다.
-- [ ] 시험: 돌려받은 패킷에 덧붙여도 재전송 패킷 크기가 처음과 같다
-- [ ] drone `ho_fade` EAT seed 4가 강제 종료 없이 끝난다
+- [x] 시험: 돌려받은 패킷에 덧붙여도 재전송 패킷 크기가 처음과 같다
+- [x] drone `ho_fade` EAT seed 4가 강제 종료 없이 끝난다
 
 ### 4.3 #45 수신 버퍼 데이터 유실
 - 파일: `model/quic-stream-rx-buffer.{h,cc}`, `model/quic-stream-base.cc`(`Recv`)
@@ -72,6 +73,12 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 - 확인할 것: 막 도착한 조각이 이미 받은 범위와 일부 겹치는 경우도 지금은 버퍼에 남는다. 같은 원인이므로 함께 처리한다.
 - [ ] 시험: 경계가 다른 재전송 조각이 겹쳐도 바이트 수와 내용이 맞다
 - [ ] wifi5g `ho_fade` BLEST seed 2의 앱 수신이 25,000,000 B다
+
+### 4.3-1 #57 재전송 패킷 크기
+- 파일: `model/quic-socket-base.cc`(`DoRetransmit`)
+- 수정: 패킷 하나를 `GetSegSize ()`로 제한한다. 나머지는 `SendPendingData`가 보낸다.
+- [ ] 재전송 패킷이 `GetSegSize ()`에 ACK를 더한 크기를 넘지 않는다
+- [ ] 손실된 데이터가 모두 다시 나간다
 
 ### 4.4 #46 SRTT·RTTVAR
 - 파일: `model/mp-quic-congestion-ops.cc`, `model/quic-congestion-ops.cc`(`UpdateRtt`)
