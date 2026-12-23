@@ -41,6 +41,7 @@ def build(bld):
         'test/quic-tx-buffer-test.cc',
         'test/quic-header-test.cc',
         'test/mp-quic-path-id-test.cc',
+        'test/mp-quic-recovery-test.cc',
         ]
 
     headers = bld(features='ns3header')

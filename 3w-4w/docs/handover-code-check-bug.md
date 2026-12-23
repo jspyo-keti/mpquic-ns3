@@ -28,6 +28,7 @@
 | 14 | IP 조각화 | `quic-socket-base.cc` 137 (`MaxPacketSize` 1460) | UDP 데이터그램이 MTU 안에 들어감 | 1,460 B에 헤더가 더 붙어 MTU 1,500 B를 넘음 → **가득 찬 데이터 패킷이 매번 IP 조각 2개로 나뉨** (RFC 9000 §14 위반) → 패킷 단위 손실률이 약 2배로 작용 | 코드, 실행 | [#49](https://github.com/jspyo-keti/mpquic-ns3/issues/49) |
 | 15 | 데이터 패킷의 MP_ACK 동봉 | `quic-socket-base.cc` 1324, `mp-quic-subflow.h` 99 | 새로 받은 것이 있을 때 ACK를 얹음 | 받은 번호 목록을 비우지 않음 → **데이터 패킷의 99.9%에 MP_ACK가 붙고 72% 이상이 중복** | 코드, 실행(1회) | [#50](https://github.com/jspyo-keti/mpquic-ns3/issues/50) |
 | 16 | 스트림 수신 버퍼 | `quic-stream-rx-buffer.cc` 172~222, `quic-stream-base.cc` 478 | 순서대로 앱에 전달 | 순서 번호를 보지 않고 맨 앞부터 꺼냄 → **데이터 유실**, 잘못된 내용 전달 | 코드, 실행(1개 조건, 3회) | [#45](https://github.com/jspyo-keti/mpquic-ns3/issues/45) |
+| 17 | 재전송 패킷 크기 | `quic-socket-base.cc` `DoRetransmit` | 패킷 하나는 최대 크기까지 | 손실된 데이터를 모두 합쳐 한 패킷으로 보냄(7,310 B) → IP 조각 여러 개 | 코드, 실행(1개 조건) | [#57](https://github.com/jspyo-keti/mpquic-ns3/issues/57) |
 
 ### 실행 확인 조건
 
@@ -385,6 +386,8 @@ cd /tmp && LD_LIBRARY_PATH=/workspace/mpquic/build/lib /workspace/mpquic/build/s
 
 ## 11. 재전송할 때마다 옛 ACK가 쌓여 패킷이 커짐 → 프로그램 중단
 
+> **수정됨**(2026-12-23, #44). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/44-retx-copy.md`
+
 `drone_ho_fade` EAT seed 4가 앱 시각 약 12.3 s에 중단됐다(종료 코드 -6). 5-seed 280회 중 1회다.
 
 ```
@@ -594,6 +597,21 @@ wifi5g `none`, RR, seed 1, 5 MB, 클라이언트 로그(`--nsLog=quic-info`)
 mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --maxSimTime=60 --commStart=1.0 \
   --CcType=1 --BLambda=200 --BVar=0 --SchedulerType=2 --Seed=2      # summary.csv의 rx_bytes = 24,995,782
 ```
+
+## 17. 재전송: 손실된 데이터를 모두 합쳐 패킷 하나로 보냄
+
+2026-12-23에 #44를 고치고 확인하다가 찾았다. `DoRetransmit`이 손실된 바이트의 합을 `SendDataPacket`의 최대 크기로 그대로 넘긴다.
+
+```cpp
+// quic-socket-base.cc  DoRetransmit
+  uint32_t toRetx = m_txBuffer->Retransmission (next, pathId);     // 손실된 데이터 전체
+  ...
+  SendDataPacket (next, toRetx, m_connected,pathId);               // GetSegSize () 제한 없음
+```
+
+- 확인: drone `ho_fade` EAT seed 2에서 7,299 B를 한 패킷으로 재전송(시뮬레이션 8.041 s, #44까지 고친 빌드).
+- 영향: IP 조각이 여러 개로 나뉘고, 그중 하나만 잃어도 재전송 전체를 다시 잃는다.
+- 수정안: 패킷 하나를 `GetSegSize ()`로 제한하고 나머지는 `SendPendingData`가 보내게 한다.
 
 ## 세미나 안건
 

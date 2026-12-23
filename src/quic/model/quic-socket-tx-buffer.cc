@@ -322,7 +322,7 @@ Ptr<Packet> QuicSocketTxBuffer::NextStream0Sequence (
       m_subflowSentList[0].insert (m_subflowSentList[0].end (), outItem);  //only use path 0 to deal with stream 0
       m_sentSizeList[0] += outItem->m_packet->GetSize ();
       --m_numFrameStream0InBuffer;
-      Ptr<Packet> toRet = outItem->m_packet;
+      Ptr<Packet> toRet = outItem->m_packet->Copy ();     // the caller adds an ACK; keep it out of the stored packet
       return toRet;
     }
   return 0;
@@ -342,7 +342,7 @@ Ptr<Packet> QuicSocketTxBuffer::NextSequence (uint32_t numBytes,
       NS_LOG_INFO ("Extracting " << outItem->m_packet->GetSize () << " bytes");
       outItem->m_packetNumber = seq;
       outItem->m_lastSent = Now ();
-      Ptr<Packet> toRet = outItem->m_packet;
+      Ptr<Packet> toRet = outItem->m_packet->Copy ();     // the caller adds an ACK; keep it out of the stored packet
       // outItem->m_round = currentRound;
       return toRet;
     }
