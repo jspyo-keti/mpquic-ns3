@@ -75,6 +75,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 | A (대표 seed 1~3) | `layer_a/ts_<profile>_<scenario>_<sched>_seed<k>.csv` | `run_sweep.py`가 끝날 때 자동 | 위 14열만 |
 | B (전체 seed) | `baseline-handover.csv` | `run_sweep.py`가 끝날 때 자동 | 실행 정보 뒤에 `fct_s, avg_thr_mbps, completed, stall_dur_s, min_thr_mbps, switch_time_s, reentry_time_s, bad_path_tx_ratio, retrans_ratio, p95_pkt_delay_ms, p99_pkt_delay_ms` |
 
+- `baseline-handover.csv`의 `end_type`, `end_detail`은 실행이 어떻게 끝났는지다. 아래 "종료 유형" 참고.
 - 한 행은 경로 하나의 구간 `(t - 0.1, t]`이다. `tx_bytes`, `rx_bytes`, `loss_pkts`, `retrans_pkts`는 **그 구간의 값**이다. 누적값은 뒤쪽 진단 열에 `_total`로 있다.
 - `srtt_ms`는 RTT 표본의 EWMA다. 코드가 쓰는 값(정수 나눗셈 버그)은 `srtt_code_ms`에 따로 있다.
 - `loss_pkts`는 데이터 방향의 링크 손실·단절과 큐 드롭을 IP 패킷 단위로 센다. `retrans_pkts`는 QUIC 패킷 단위라 둘이 같지 않을 수 있다.
@@ -82,6 +83,23 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - `trigger_event`는 이벤트가 작용하기 시작한 구간에 한 번만 적는다(2.0 s 이벤트는 `time_s` 2.1 행).
 - 미완료 실행의 `avg_thr_mbps`는 받은 바이트 ÷ `maxSimTime`이다.
 - 2026-12-22 이전 형식의 `timeseries.csv`는 `log_columns.read_timeseries`가 새 이름으로 바꿔 읽는다. 원본 파일은 바꾸지 않는다.
+
+### 종료 유형
+
+`runs.csv`의 `status=incomplete`에는 성격이 다른 세 가지가 섞여 있어 `kpi.py`가 마지막 5초의 상태로 나눈다. 유형별 개수는 `kpi_summary.md` 맨 위에 있다.
+
+| `end_type` | `end_detail` | 뜻 | 판정 |
+|---|---|---|---|
+| `completed` | | 정상 완료 | 앱이 데이터를 모두 받음 |
+| `early_close` | | 조기 종료: 앱에 데이터가 덜 갔는데 연결이 닫힘 | 전송 중 데이터 0, 두 경로 모두 송신 없음 |
+| `stalled` | `timer_off` | 멈춤: 다시 보낼 타이머가 꺼짐(버그 6번의 상태) | 앱 수신 없음, 미확인 데이터가 있는 경로의 손실 타이머가 5초 내내 꺼짐 |
+| `stalled` | `timer_on` | 멈춤: 타이머는 켜져 있음(버그 10번의 상태) | 앱 수신 없음, 그 밖의 경우 |
+| `time_limit` | | 시간 부족: 느리지만 계속 받는 중 | 마지막 5초에도 앱 수신이 있음 |
+| `crashed` | | 프로그램 강제 종료 | `status=failed` |
+| `killed` | | `run_sweep.py`의 실행 시간 제한 초과 | `status=timeout` |
+
+- `stalled`는 `maxSimTime` 시점의 상태이지 영구히 회복하지 못한다는 뜻이 아니다. 완료된 실행도 최대 37.1초 멈췄다가 이어진 적이 있다.
+- 유형은 끝날 때의 상태만 본다. 버그 번호는 같은 상태를 만드는 버그이며 원인을 실행마다 확인한 것은 아니다.
 - 시각 기준: CSV와 PNG는 앱 시각, NetSimulyzer·NetAnim·`ns-log.txt`·`scheduler<N>-rx.txt`는 시뮬레이션 시각(+`commStart`, 기본 1.0 s)이다. NetSimulyzer의 "링크 이벤트" 로그에는 둘 다 적는다.
 - `--netsim`이면 NetSimulyzer 그래프, `--anim`이면 NetAnim 노드 카운터(Stats 탭)로도 볼 수 있다.
 - 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).

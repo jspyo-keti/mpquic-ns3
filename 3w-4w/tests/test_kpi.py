@@ -115,6 +115,27 @@ class KpiTest(unittest.TestCase):
         self.assertIn("no KPI window", kpi.compute(ts, long, row(ho_scenario="ho_long"))["kpi_note"])
         self.assertEqual(kpi.compute(ts, events(BLACKOUT[:2]), row(ho_scenario="none"))["kpi_note"], "")
 
+    def test_end_state(self):
+        def ts(app=lambda t: 0, tx=lambda t: 1, fly=(0, 0), alarm=(1, 1)):
+            s = series(60, app, tx, tx)
+            return s.assign(inflight_bytes=s["path_id"].map(dict(enumerate(fly))),
+                            alarm_running=s["path_id"].map(dict(enumerate(alarm))))
+        end = lambda s, status="incomplete": kpi.end_state(s, status)   # noqa: E731
+        self.assertEqual(end(ts(), "ok"), ("completed", ""))
+        self.assertEqual(end(None, "failed"), ("crashed", ""))
+        self.assertEqual(end(None, "timeout"), ("killed", ""))
+        self.assertEqual(end(ts(app=lambda t: 1)), ("time_limit", ""))
+        self.assertEqual(end(ts(tx=lambda t: 1 if t < 15 else 0)), ("early_close", ""))
+        self.assertEqual(end(ts(fly=(1460, 0), alarm=(0, 1))), ("stalled", "timer_off"))
+        self.assertEqual(end(ts(fly=(1460, 0), alarm=(1, 0))), ("stalled", "timer_on"))
+        # unacknowledged data and silence is a stall, not a close; so is an open connection that only sends ACKs
+        self.assertEqual(end(ts(tx=lambda t: 0, fly=(1460, 0), alarm=(0, 0))), ("stalled", "timer_off"))
+        self.assertEqual(end(ts())[0], "stalled")
+        # data 4.5 s before the end is still "receiving", 5.5 s before it is not
+        self.assertEqual(end(ts(app=lambda t: t < 55.55))[0], "time_limit")
+        self.assertEqual(end(ts(app=lambda t: t < 54.55))[0], "stalled")
+        self.assertEqual(end(series(60, lambda t: 0, lambda t: 1, lambda t: 1)), ("", ""))   # old file
+
     def test_run_folder(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -130,7 +151,7 @@ class KpiTest(unittest.TestCase):
             t = pd.read_csv(d / "baseline-handover.csv")
             self.assertEqual(len(t), 2)
             self.assertEqual(list(t.columns), ["scenario", "profile", "ho_scenario", "scheduler", "seed", "status"]
-                             + LAYER_B + ["kpi_note"])
+                             + kpi.END_COLUMNS + LAYER_B + ["kpi_note"])
             a = pd.read_csv(d / "layer_a" / "ts_wifi5g_ho_blackout_RR_seed1.csv")
             self.assertEqual(list(a.columns), LAYER_A)
 
