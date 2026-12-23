@@ -59,7 +59,7 @@
 
 ## 2. 점검 중 발견한 코드 이상 (고치지 않음)
 
-아래 표는 사전 점검 때 찾은 1~9번이다. 이후 찾은 10~15번과 자세한 근거는 `handover-code-check-bug.md`에 있다.
+아래 표는 사전 점검 때 찾은 1~9번이다. 이후 찾은 10~16번과 자세한 근거는 `handover-code-check-bug.md`에 있다.
 
 | 위치 (`src/quic/model/quic-socket-base.cc`) | 코드 | 실제 동작 |
 |---|---|---|
