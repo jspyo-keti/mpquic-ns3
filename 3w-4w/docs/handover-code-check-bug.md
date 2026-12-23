@@ -602,6 +602,8 @@ mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 -
 
 ## 17. 재전송: 손실된 데이터를 모두 합쳐 패킷 하나로 보냄
 
+> **수정됨**(2026-12-23, #57). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/57-retx-size.md`
+
 2026-12-23에 #44를 고치고 확인하다가 찾았다. `DoRetransmit`이 손실된 바이트의 합을 `SendDataPacket`의 최대 크기로 그대로 넘긴다.
 
 ```cpp
