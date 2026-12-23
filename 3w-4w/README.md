@@ -104,6 +104,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - `stalled`는 `maxSimTime` 시점의 상태이지 영구히 회복하지 못한다는 뜻이 아니다. 완료된 실행도 최대 37.1초 멈췄다가 이어진 적이 있다.
 - 유형은 끝날 때의 상태만 본다. 버그 번호는 같은 상태를 만드는 버그이며 원인을 실행마다 확인한 것은 아니다.
 - 시각 기준: CSV와 PNG는 앱 시각, NetSimulyzer·NetAnim·`ns-log.txt`·`scheduler<N>-rx.txt`는 시뮬레이션 시각(+`commStart`, 기본 1.0 s)이다. NetSimulyzer의 "링크 이벤트" 로그에는 둘 다 적는다.
+- 버퍼(`timeseries.csv` 맨 뒤 두 열, 경로가 아니라 연결 전체 값이라 두 경로 행이 같음). `send_buffer_bytes`: 클라이언트에 남은 데이터(아직 안 보냄 + 재전송 대기, 전송 중은 제외). `recv_buffer_bytes`: 서버에 도착했지만 앞 데이터가 없어 앱에 못 넘긴 양. NetSimulyzer에서는 "데이터 위치"와 "수신 버퍼" 그래프로 보인다. 2026-12-23 이전 결과에는 없다.
 - `--netsim`이면 NetSimulyzer 그래프, `--anim`이면 NetAnim 노드 카운터(Stats 탭)로도 볼 수 있다.
 - 그림: `python3 plot_timeseries.py <실행 폴더>` → 변수마다 한 장(`timeseries/NN_<변수>.png`, 21장)과 모음 `timeseries.png`(P0 실선, P1 점선, 회색 = 단절, 주황 = 열화).
 

@@ -2903,3 +2903,16 @@ FixedRatio는 목표 경로의 창이 차면 항상 기다린다. `--ratioMode`,
 | `2b_series_wifi5g.png`, `2b_series_drone.png` | 대표 seed 1의 시계열, 7종 × H1~H3 한 장 |
 
 RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만 환경 변수로 바꿔 돌렸다. 차이(`topology.diff`)와 명령(`run.sh`)은 `results/20261222_w3_ratio_rtt/`에 있다.
+
+## 송신·수신 버퍼 그래프 (브랜치 feat/w3-buffer-graphs)
+
+앱이 멈췄을 때 데이터가 어디에 있는지 볼 수 없어 추가했다. `scratch/mpquic-sched-lab/timeseries.cc`만 바꿨다(값을 읽기만 함, `src/`는 그대로).
+
+```diff
+-              "qdrop_ack_pkts_total,sched_pkts_total\n";
++              "qdrop_ack_pkts_total,sched_pkts_total,send_buffer_bytes,recv_buffer_bytes\n";
+```
+
+- NetSimulyzer 그래프 2개: "데이터 위치: 송신 버퍼, 수신 버퍼, 앱 (MB)", "수신 버퍼: 앞 데이터를 기다리는 양 (서버, MB)".
+- 서버의 연결 소켓은 `QuicL4Protocol`이 복제해 만들어 `PacketSink`가 모른다. `SocketList` 속성에서 찾는다.
+- 확인: H1~H3 × 프로파일 2개 × RR·MinRTT, seed 1(12회). 기존 열은 최종 결과와 모두 같다. 송신 버퍼 + 전송 중 + 수신 버퍼 + 앱 수신의 합이 모든 시각에 전송량과 1% 이내로 맞는다(차이는 프레임 헤더).
