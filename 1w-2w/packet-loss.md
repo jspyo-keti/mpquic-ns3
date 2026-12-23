@@ -41,6 +41,31 @@
 - **논문 그림과는 더 멀어진다.** 논문 그림 9~13은 바이트당 값으로 만든 것이라(재현 결과와 일치) 이 결과와 비교하면 안 된다. 논문 재현은 `feat/w1-w2-base`를 쓴다.
 - degrade로 경로 교체를 비교하려면 전송량을 키우거나 교체 시각을 앞당겨야 한다. 이번에는 손실만 바꾸려고 그대로 두었다.
 
+## 전후 비교 그림
+`loss_compare.py`가 두 손실 조건을 한 그림에 겹쳐 그린다. 위치: `results/w2_packetloss/loss_compare/`(git에는 올리지 않음)
+
+| 파일 | 내용 |
+|---|---|
+| `<시나리오>_overlay.png` | 경로별 cwnd(로그 축), 수신 속도, HOL 버퍼. 점선 = 바이트당, 실선 = 패킷당 |
+| `<시나리오>_before.png`, `_after.png` | 같은 형식으로 한 조건만 |
+| `completion.png` | 완료 시간 전후 |
+
+그림에서 보이는 것(3~4초 구간의 중앙값, 앱 시작은 1초)
+- **dominating:** 전에는 P1(10 Mbps) cwnd가 약 10 KB에 묶여 2.7~3.2 Mbps만 받았다. 후에는 cwnd 32~46 KB로 약 10 Mbps를 받는다. 기존 결과는 링크 속도가 아니라 손실이 정하고 있었다.
+- **P0 사용량이 스케줄러를 가른다:** 후에는 RR, EAT, MinRTT-multi가 P0도 4.5~5.0 Mbps로 쓰고, BLEST, MinRTT는 0.4 Mbps 이하다. 기존 손실에서는 모두 0.6~1.1 Mbps라 차이가 작았다.
+- **HOL 버퍼는 커진다:** 두 경로를 함께 많이 쓰기 때문이다(dominating RR 실행 평균 26 → 126 KB).
+- **degrade:** 교체 시각(5초)에 이미 대부분 끝나 있다.
+
+```bash
+C="--seeds 1-30 --jobs 16 --keep-raw --set CwndTrace=1"
+python3 run_sweep.py --group w1 $C --out T/after
+python3 run_sweep.py --scenarios dominating degrade $C --set LossUnit=byte --set LossRate=8e-6 --out T/before-a
+python3 run_sweep.py --scenarios competing $C --set LossUnit=byte --set LossRate=1e-6 --out T/before-b
+python3 loss_compare.py --before T/before-a T/before-b --after T/after --out <그림 폴더>
+```
+
+`T`는 컨테이너 안 디스크(`/tmp/...`)로 둔다. 바인드 마운트보다 빠르다.
+
 ## 다시 실행
 ```bash
 python3 run_sweep.py --group w1 --seeds 1-30 --tag w2 --jobs 16 --out results/w2_packetloss/<시각>

@@ -423,6 +423,11 @@
 
 검증과 결과: [`packet-loss.md`](packet-loss.md)
 
+### ⑤ cwnd 기록 옵션 `CwndTrace` (같은 브랜치)
+
+- 두 프로그램에 `--CwndTrace=1`을 추가했다(기본 꺼짐). `wns3-mpquic-two-path-cwnd.cc`와 같은 형식으로 `scheduler<N>-cwnd-change-{0,1}.txt`를 쓴다. degrade 프로그램에는 cwnd 기록이 없어서 그림을 그릴 수 없었다.
+- `loss_compare.py`: 손실 변경 전후를 한 그림에 겹쳐 그린다.
+
 ## 스크립트 (이 폴더)
 
 | 파일 | 메모 |

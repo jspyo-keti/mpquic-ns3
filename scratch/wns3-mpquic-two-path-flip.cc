@@ -49,6 +49,24 @@ using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("wns3-mpquic-two-path-2");
 
+// --CwndTrace=1: every cwnd change of P0 / P1 at the sender, as in wns3-mpquic-two-path-cwnd.cc
+static void
+CwndChange (Ptr<OutputStreamWrapper> stream, uint32_t oldCwnd, uint32_t newCwnd)
+{
+    *stream->GetStream () << Simulator::Now ().GetSeconds () << "\t" << oldCwnd << "\t" << newCwnd << std::endl;
+}
+
+static void
+TraceCwnd (uint32_t nodeId, std::string prefix)
+{
+    AsciiTraceHelper ascii;
+    std::string socket = "/NodeList/" + std::to_string (nodeId) + "/$ns3::QuicL4Protocol/SocketList/0/QuicSocketBase/";
+    Config::ConnectWithoutContext (socket + "CongestionWindow",
+                                   MakeBoundCallback (&CwndChange, ascii.CreateFileStream (prefix + "-cwnd-change-0.txt")));
+    Config::ConnectWithoutContext (socket + "CongestionWindow1",
+                                   MakeBoundCallback (&CwndChange, ascii.CreateFileStream (prefix + "-cwnd-change-1.txt")));
+}
+
 void ThroughputMonitor (FlowMonitorHelper *fmhelper, Ptr<FlowMonitor> flowMon, Ptr<OutputStreamWrapper> stream)
 {
     std::map<FlowId, FlowMonitor::FlowStats> flowStats = flowMon->GetFlowStats();
@@ -76,6 +94,7 @@ main (int argc, char *argv[])
     string myRandomNo = "5242880";
     string lossrate = "0.0000";
     string lossunit = "byte";
+    bool cwndTrace = false;
 
     double rate0a = 5.0;
     double rate1a = 10.0;
@@ -114,6 +133,7 @@ main (int argc, char *argv[])
     cmd.AddValue ("LossUnit", "what LossRate counts: byte (original scripts) or packet (IP packet)", lossunit);
     cmd.AddValue ("Select", "e.g. 0.0001", mselect);
     cmd.AddValue ("CcType", "in use congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
+    cmd.AddValue ("CwndTrace", "write scheduler<N>-cwnd-change-{0,1}.txt", cwndTrace);
     cmd.Parse (argc, argv);
     NS_ABORT_MSG_IF (lossunit != "byte" && lossunit != "packet", "LossUnit must be byte or packet");
 
@@ -304,6 +324,10 @@ main (int argc, char *argv[])
     file<<"./scheduler" << schedulerType;
 
     AsciiTraceHelper asciiTraceHelper;
+    if (cwndTrace)
+    {
+        Simulator::Schedule (Seconds (start_time+0.0000001), &TraceCwnd, c.Get (4)->GetId (), "./scheduler" + std::to_string (schedulerType));
+    }
     std::ostringstream fileName;
     fileName <<  "./scheduler" << schedulerType << "-rx" << ".txt";
     Ptr<OutputStreamWrapper> stream = asciiTraceHelper.CreateFileStream (fileName.str ());
