@@ -483,9 +483,13 @@ QuicSocketState::QuicSocketState (const QuicSocketState &other)
     m_kMinRTOTimeout (other.m_kMinRTOTimeout),
     m_kDelayedAckTimeout (
       other.m_kDelayedAckTimeout),
+    m_alarmType (other.m_alarmType),
+    m_nextAlarmTrigger (other.m_nextAlarmTrigger),
     m_kDefaultInitialRtt (
       other.m_kDefaultInitialRtt),
-    m_kMaxPacketsReceivedBeforeAckSend (other.m_kMaxPacketsReceivedBeforeAckSend)
+    m_kMaxPacketsReceivedBeforeAckSend (other.m_kMaxPacketsReceivedBeforeAckSend),
+    m_bytesBeforeLost1 (other.m_bytesBeforeLost1),
+    m_bytesBeforeLost2 (other.m_bytesBeforeLost2)
 {
   m_lossDetectionAlarm.Cancel ();
 }

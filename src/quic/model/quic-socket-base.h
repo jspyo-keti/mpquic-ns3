@@ -136,8 +136,8 @@ public:
   uint32_t              m_ackBytesSent    {0};              //!< amount of ACK-only bytes sent
 
   //For OLIA use
-  uint32_t m_bytesBeforeLost1;
-  uint32_t m_bytesBeforeLost2;
+  uint32_t m_bytesBeforeLost1 {0};              //!< bytes acknowledged between the last two losses
+  uint32_t m_bytesBeforeLost2 {0};              //!< bytes acknowledged since the last loss
 };
 
 /**
