@@ -1,13 +1,14 @@
 # 3w-4w: 핸드오버 사전 점검 (3주차 STEP 1)
 
 브랜치 `feat/w3-w4-handover`. 1~2주차 기준선은 `1w-2w/` (`1w-2w/baseline/baseline.csv`).
-과업지시서 원칙대로 시뮬레이터 제약은 코드를 고치지 않고 기록만 하며, 처리 방향은 3주차 중간 세미나에서 정한다.
+시뮬레이터 버그는 고치지 않은 채 3주차 결과를 만들었고(`results/20261222_*`), 2026-12-23부터 이슈별로 수정한다(`plan/w3-bug-fix-plan.md`).
 
 ## 문서
 
 - `docs/`: 코드 사전 점검 문서(`handover-code-check-*`)만 둔다
 - `docs/experiment/`: 실험 결과를 점검한 문서
 - `docs/report/`: 세미나 자료와 주간 보고
+- `docs/fix/`: 버그 수정 기록(이슈마다 파일 하나, before/after 코드와 검증)
 - `plan/`: 설계와 작업 계획
 
 | 파일 | 내용 |
@@ -25,6 +26,8 @@
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
 | `plan/handover-scenario-tasks.md` | 위 설계의 구현 작업 목록(Task 1~6)과 공통 제약 |
 | `plan/w3-remaining-plan.md` | 3주차 남은 작업 분석과 계획(Task 1~9) |
+| `plan/w3-bug-fix-plan.md` | 버그 수정 계획과 진행 현황(이슈 #41~#51) |
+| `docs/fix/<이슈>-<이름>.md` | 이슈별 수정 기록 |
 | `../scratch/mpquic-sched-lab/` | 실험 프로그램(waf가 폴더 안 `.cc`를 묶어 `build/scratch/mpquic-sched-lab/mpquic-sched-lab` 하나로 빌드). `mpquic-sched-lab.cc` 인자·실행 순서·summary, `topology.*` 경로·토폴로지, `link-state.*` 링크 상태·events.csv, `scenarios.*` 시나리오, `timeseries.*` 시계열, `visual.*` NetSimulyzer·NetAnim. 변경 내용은 `CHANGES.md` |
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
@@ -35,6 +38,7 @@
 | `plot_paper.py` | 발표·논문용 그림(`wns3-draw-figures` 스타일, 영문, P0 파랑·P1 빨강). 실행별 시계열 6종(처리율, RTT, cwnd, 전송 중, 누적 수신, 재전송)과 `--kpi`로 스케줄러별 KPI 8종 |
 | `plot_style.py` | 그림의 색, 국문 이름, 글꼴(한글 맑은 고딕, 영문·숫자 Times New Roman). `C:/Windows/Fonts/`의 `malgun.ttf`, `malgunbd.ttf`, `times*.ttf`를 `fonts/`에 복사해야 한다(git에는 넣지 않음). 처음 그릴 때 두 글꼴을 합친 `fonts/_TimesMalgun-*.ttf`를 만든다(약 16초) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
+| `fix_compare.py` | 버그 수정 전후의 sweep 폴더 2개를 비교(종료 유형, 완료 시간, 앱 수신량) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
