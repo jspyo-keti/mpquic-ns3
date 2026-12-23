@@ -1,5 +1,7 @@
 # 1w-2w: 기존 7종 스케줄러 기준선 (1~2주차)
 
+> **이 브랜치(`feat/w1-w2-packet-loss`)는 `feat/w1-w2-base`에서 손실만 바꾼 재실험이다.** 손실을 바이트당(원저자 스크립트)에서 IP 패킷당(논문 Table 1의 값)으로 바꿨다. 결과: [`packet-loss.md`](packet-loss.md)
+
 원본 MPQUIC(ns-3, WNS3 2023) 코드에 스케줄러 EAT(5)·MinRTT-multi(6)와 조기 종료 수정을 넣고,
 기존 7종 × 시나리오 3종 × seed 30 = 630회의 기준선(`baseline/baseline.csv`)과 같은 seed 짝 비교(`stats.py`)를 만든다.
 3~4주차(핸드오버) 작업은 이 브랜치에서 갈라진 `feat/w3-w4-handover`에서 한다.
@@ -48,16 +50,16 @@ python3 summary.py $R                          # 한눈에 보는 요약표·그
 # 분리 Ctrl-b d, 진행 확인 tail -f results/w2_$TS.log
 ```
 
-- 결과는 `results/` 아래에 생기고 git에는 올리지 않는다(`.gitignore`). 기준선 `baseline/baseline.csv`와 `baseline/SOURCE.txt`(만든 실행, 커밋 해시)만 커밋한다.
+- 결과는 `results/` 아래에 생기고 git에는 올리지 않는다(`.gitignore`). 기준선 `baseline/baseline.csv`(바이트당 손실)와 `baseline/baseline-packet-loss.csv`(패킷당 손실), `baseline/SOURCE.txt`(만든 실행, 커밋 해시)만 커밋한다.
 - 이후 주차에서 기준선과 비교: `python3 ../1w-2w/stats.py <결과 폴더> --baseline ../1w-2w/baseline/baseline.csv`
 
 ## 시나리오 (`scenarios.json`, 그룹 `w1`)
 
-| 시나리오 | P0 | P1 | 손실 (바이트당) | 프로그램 |
+| 시나리오 | P0 | P1 | 손실 (IP 패킷당, `LossUnit=packet`) | 프로그램 |
 |---|---|---|---|---|
-| dominating | 5~5.75 Mbps, 50~54 ms | 10~11.5 Mbps, 10~10.8 ms | 8e-6 (데이터 패킷당 약 1.2%) | two-path |
-| competing | 5~5.75 Mbps, 10~10.8 ms | 10~11.5 Mbps, 50~54 ms | 1e-6 (약 0.15%) | two-path |
-| degrade | dominating과 같고 5초에 P0·P1 설정 교환 | | 8e-6 | two-path-flip |
+| dominating | 5~5.75 Mbps, 50~54 ms | 10~11.5 Mbps, 10~10.8 ms | 0.0008 = 0.08% | two-path |
+| competing | 5~5.75 Mbps, 10~10.8 ms | 10~11.5 Mbps, 50~54 ms | 0.0001 = 0.01% | two-path |
+| degrade | dominating과 같고 5초에 P0·P1 설정 교환 | | 0.0008 = 0.08% | two-path-flip |
 
 대역폭·지연은 0.1초마다 범위 안에서 새로 뽑는다(원저자 스크립트와 같음). 전송량 5,242,800 B, 시뮬레이션 30초, 혼잡 제어 OLIA.
 

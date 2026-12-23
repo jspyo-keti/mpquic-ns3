@@ -400,6 +400,29 @@
 
 **비교할 때 주의**: 원본 MinRTT·BLEST·ECF는 지금도 `AvailableWindow (fast) > 0`이면 빠른 경로를 고른다(`mp-quic-scheduler.cc`의 각 스케줄러). 창이 1 MSS 미만으로 남은 빠른 경로를 고르면 아무것도 보내지 못하는 현상이 원본 스케줄러에는 그대로 있다. 따라서 MinRTT와 MinRTT-multi의 차이(특히 competing)에는 "N경로 대응"뿐 아니라 이 조건 차이가 포함된다. 원본 스케줄러의 이 동작은 바꾸지 않고 관찰 사항으로 기록한다.
 
+### ④ 손실 단위 옵션 `LossUnit` (브랜치 `feat/w1-w2-packet-loss`)
+
+**문제**: `RateErrorModel`의 기본 단위가 바이트라서 `LossRate=8e-6`은 1,502 B 패킷에서 약 1.2%가 된다. 논문 Table 1은 0~0.08%다.
+
+**수정**: `scratch/wns3-mpquic-two-path.cc`, `wns3-mpquic-two-path-flip.cc`. 기본값은 `byte`라서 옵션을 주지 않으면 원본과 같다.
+
+```cpp
+// before
+    Ptr<RateErrorModel> em = CreateObjectWithAttributes<RateErrorModel> (
+    "RanVar", StringValue ("ns3::UniformRandomVariable[Min=0.0|Max=1.0]"),
+    "ErrorRate", DoubleValue (stod(lossrate)));
+// after
+    cmd.AddValue ("LossUnit", "what LossRate counts: byte (original scripts) or packet (IP packet)", lossunit);
+    ...
+    "ErrorUnit", EnumValue (lossunit == "packet" ? RateErrorModel::ERROR_UNIT_PACKET : RateErrorModel::ERROR_UNIT_BYTE),
+    "ErrorRate", DoubleValue (stod(lossrate)));
+```
+
+- `scenarios.json`: `LossUnit` `packet`, `loss` 8e-6 → 0.0008, 1e-6 → 0.0001
+- `run_sweep.py`: `LossUnit`을 프로그램에 넘기고 `runs.csv`에 `loss_unit` 열을 추가
+
+검증과 결과: [`packet-loss.md`](packet-loss.md)
+
 ## 스크립트 (이 폴더)
 
 | 파일 | 메모 |

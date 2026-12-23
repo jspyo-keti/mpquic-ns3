@@ -1,2 +1,5 @@
 copied from results/w2/2026-12-17_155449/baseline.csv
 commit 6c6a2d6
+
+baseline-packet-loss.csv: copied from results/w2_packetloss/2026-12-23_180734/baseline.csv
+commit 8c4b7c4

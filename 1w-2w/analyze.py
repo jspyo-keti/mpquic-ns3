@@ -246,7 +246,7 @@ def cause_hints(r, meta_note):
         h.append("non-deterministic code path (issue #6) - fix init before comparing")
     if "OUTLIER_SEEDS" in f or "HIGH_VAR" in f:
         h.append("seed spread: 10 seeds vs the paper's 200 (minus seeds 97, 188); compare medians and CI")
-    h.append("scenario mismatch: scripts use LossRate 8e-6/1e-6 while Table 1 says 0-0.08 %/0-0.01 %; "
+    h.append("scenario mismatch: loss is the Table 1 upper bound per IP packet, the paper's figures used 8e-6/1e-6 per byte; "
              "rate ranges 5-5.75 vs 5-5.5 Mbps")
     h.append("metric definition: paper = time of last stream frame (absolute, app starts at 1 s); "
              "completion_s here = that minus 1 s")
