@@ -38,6 +38,7 @@
 | `plot_paper.py` | 발표·논문용 그림(`wns3-draw-figures` 스타일, 영문, P0 파랑·P1 빨강). 실행별 시계열 6종(처리율, RTT, cwnd, 전송 중, 누적 수신, 재전송)과 `--kpi`로 스케줄러별 KPI 8종 |
 | `plot_style.py` | 그림의 색, 국문 이름, 글꼴(한글 맑은 고딕, 영문·숫자 Times New Roman). `C:/Windows/Fonts/`의 `malgun.ttf`, `malgunbd.ttf`, `times*.ttf`를 `fonts/`에 복사해야 한다(git에는 넣지 않음). 처음 그릴 때 두 글꼴을 합친 `fonts/_TimesMalgun-*.ttf`를 만든다(약 16초) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
+| `fix_compare.py` | 버그 수정 전후의 sweep 폴더 2개를 비교(종료 유형, 완료 시간, 앱 수신량) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
