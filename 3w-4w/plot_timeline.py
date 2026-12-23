@@ -34,12 +34,14 @@ def one_run(run_dir, r, bins):
     dt, b = per_interval(ts)
     b = b.reindex(range(1, bins + 1))
     kind, detail = end_state(ts, r["status"])
-    n = b["app"].notna().to_numpy()
-    state[n] = np.where(b["app"][n] < stall_limit(b["app"].dropna(), dt, ev), 2, 1)
+    if "app" in b:                         # not logged before 2026-12-22: left column stays empty
+        n = b["app"].notna().to_numpy()
+        state[n] = np.where(b["app"][n] < stall_limit(b["app"].dropna(), dt, ev), 2, 1)
     p0, p1 = b["rx0"].to_numpy(), b["rx1"].to_numpy()
     text = END_KO.get((kind + " " + detail).strip(), "미완료")
     if kind == "completed":
         text = "완료 %.1f s" % r["fct_s"]
+    if kind == "completed" and "app" in b:
         last = int(np.ceil(r["fct_s"] / dt - 1e-6))
         state[last:] = 0
         if last <= bins:
