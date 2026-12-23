@@ -29,7 +29,9 @@
 | `plot_timeseries.py` | `timeseries.csv`를 변수별 그림(PNG)으로 |
 | `plot_sweep.py` | sweep 결과 폴더 하나를 seed 전체로 집계한 그림과 표(`<결과 폴더>/plots/`) |
 | `kpi.py` | sweep 결과 폴더에서 핸드오버 KPI(Layer B `baseline-handover.csv`, `kpi_summary.md`)와 Layer A 시계열(`layer_a/`) 계산 |
-| `plot_3panel.py` | 1회 실행의 3단 그림: 수신 속도, SRTT·cwnd, 누적 수신 바이트 |
+| `plot_3panel.py` | 1회 실행의 3단 그림: 링크 상태와 앱 멈춤 띠, 경로별 수신 속도(링크 속도와 비교), RTT·cwnd·전송 중, 누적 수신 |
+| `plot_timeline.py` | 시나리오별 시간표 그림: 실행 1회가 한 줄. 앱 수신·멈춤, P0·P1 수신 속도, 종료 유형. `plot_sweep.py`가 자동으로 부름 |
+| `plot_style.py` | 시간 그림의 색, 국문 이름, 글꼴. 국문 글꼴(예: `C:/Windows/Fonts/malgun.ttf`)을 `fonts/`에 복사해야 한다(git에는 넣지 않음) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
