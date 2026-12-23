@@ -2916,3 +2916,17 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 - NetSimulyzer 그래프 2개: "데이터 위치: 송신 버퍼, 수신 버퍼, 앱 (MB)", "수신 버퍼: 앞 데이터를 기다리는 양 (서버, MB)".
 - 서버의 연결 소켓은 `QuicL4Protocol`이 복제해 만들어 `PacketSink`가 모른다. `SocketList` 속성에서 찾는다.
 - 확인: H1~H3 × 프로파일 2개 × RR·MinRTT, seed 1(12회). 기존 열은 최종 결과와 모두 같다. 송신 버퍼 + 전송 중 + 수신 버퍼 + 앱 수신의 합이 모든 시각에 전송량과 1% 이내로 맞는다(차이는 프레임 헤더).
+
+## 발표·논문용 처리율 그림 (브랜치 feat/w3-paper-style)
+
+`wns3-draw-figures`의 그림 스타일(8×6, 굵은 선, 점선 격자, Times New Roman 20 pt 굵게)로 한 장에 실행 1회를 그리는 `plot_paper.py`를 추가했다. 기존 그림과 결과 수치는 그대로다.
+
+| 항목 | `wns3-draw-figures` | `plot_paper.py` |
+|---|---|---|
+| 경로 색 | P0 초록, P1 빨강 | P0 파랑, P1 빨강(시뮬레이터 화면과 같은 계열) |
+| 링크 상태 | 없음 | 연한 회색 = 열화(weak), 진한 회색 = 단절(cut) |
+| 미완료 실행 | 없음 | 점선 = 앱이 마지막으로 데이터를 받은 시각 |
+| 범례 | 그림 안 | 그림 위(선을 가리지 않게) |
+
+- `plot_style.py`: `use_paper_style()` 추가. 시험: `tests/test_plot_paper.py`.
+- 그림: `results/20261223_w3_paper_figs/`(H1~H3 × 프로파일 2개, MinRTT, seed 1).

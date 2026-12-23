@@ -32,3 +32,17 @@ def use_korean_font():
     matplotlib.rcParams["font.family"] = [name, "DejaVu Sans"]
     matplotlib.rcParams["axes.unicode_minus"] = False
     return name
+
+
+def use_paper_style():
+    """Style of wns3-draw-figures (8x6 in, thick lines, dashed grid, bold 20 pt Times New Roman). English labels only."""
+    files = sorted(FONT_DIR.glob("times*.ttf"))
+    for f in files:
+        font_manager.fontManager.addfont(str(f))
+    if not files:
+        print("warning: no Times New Roman. Copy C:/Windows/Fonts/times*.ttf to %s" % FONT_DIR)
+    matplotlib.rcParams.update({
+        "font.family": "serif", "font.serif": ["Times New Roman", "DejaVu Serif"], "font.size": 20, "font.weight": "bold",
+        "axes.labelsize": 20, "axes.labelweight": "bold", "xtick.labelsize": 20, "ytick.labelsize": 20,
+        "legend.fontsize": 20, "legend.frameon": False, "lines.linewidth": 4, "figure.figsize": (8, 6),
+        "axes.grid": True, "grid.linestyle": "--", "axes.axisbelow": True})
