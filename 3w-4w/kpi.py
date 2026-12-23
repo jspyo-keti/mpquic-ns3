@@ -19,6 +19,15 @@ series covers (t - interval, t]; a link event at t acts from the next bin on.
 reentry_time_s and switch_time_s use path (IP) rates: they can be short while the application is still stalled
 (head-of-line blocking), so read them together with stall_dur_s.
 Not reached or not measurable = empty (never 0); kpi_note says why when it is a property of the run.
+
+end_type / end_detail: how the run ended (end_state); "incomplete" in runs.csv mixes the middle three.
+  completed    all data reached the server application
+  early_close  connection closed although the application is missing data: nothing in flight, nothing sent any more
+  stalled      connection open, application received nothing in the last END_S; end_detail: timer_off = a path has
+               unacknowledged data and no loss timer (nothing will resend it), timer_on = the timer keeps running
+  time_limit   application still receiving in the last END_S: too slow for maxSimTime
+  crashed      program error;  killed = wall clock limit of run_sweep.py
+A stall is the state at the end of the simulation, not a proof that the run would never recover.
 """
 import argparse
 from pathlib import Path
@@ -38,6 +47,9 @@ AFTER_S = 4.0        # observation after the recovery
 MBB_BAD_S = 5.0      # ho_mbb_emul has no recovery: bad period and observation end 5 s after t_ev
 EVENT_LABELS = {"fade_stage0": "fade_recover", "blackout_cut": "blackout_recover", "mbb_p0_degrade": None}
 
+END_S = 5.0          # state at the end of a run is read from its last 5 s
+END_TYPES = ["completed", "early_close", "stalled", "time_limit", "crashed", "killed"]
+END_COLUMNS = ["end_type", "end_detail"]
 EVENT_KPIS = ["stall_dur_s", "min_thr_mbps", "switch_time_s", "reentry_time_s", "bad_path_tx_ratio"]
 ID_COLUMNS = ["scenario", "profile", "ho_scenario", "scheduler", "seed", "status"]
 LAYER_B_FILE = "baseline-handover.csv"
@@ -85,6 +97,26 @@ def first_hold(rate, threshold, dt):
 
 def num(v):
     return pd.to_numeric(v, errors="coerce")
+
+
+def end_state(ts, status):
+    """(end_type, end_detail) of one run; empty when the time series cannot tell."""
+    known = {"ok": "completed", "failed": "crashed", "timeout": "killed"}
+    if status in known:
+        return known[status], ""
+    need = {"inflight_bytes", "alarm_running", "app_rx_bytes_total", "tx_bytes"}
+    if status != "incomplete" or ts is None or ts.empty or not need <= set(ts.columns):
+        return "", ""
+    end = ts["time_s"].max()
+    last = ts[ts["time_s"] > end - END_S - 1e-6]          # includes the sample at end - END_S
+    app = last["app_rx_bytes_total"]
+    if app.max() > app.min():
+        return "time_limit", ""
+    sent = last.loc[last["time_s"] > end - END_S + 1e-6, "tx_bytes"].sum()
+    if sent == 0 and last["inflight_bytes"].max() == 0:
+        return "early_close", ""
+    off = any(g["inflight_bytes"].min() > 0 and g["alarm_running"].max() == 0 for _, g in last.groupby("path_id"))
+    return "stalled", "timer_off" if off else "timer_on"
 
 
 def compute(ts, events, row):
@@ -167,8 +199,9 @@ def compute_all(run_dir):
     rows = []
     for r in load_runs(run_dir).to_dict("records"):
         ts, ev = read_raw(run_dir, r)
-        rows.append({**{c: r.get(c, "") for c in ID_COLUMNS}, **compute(ts, ev, r)})
-    return pd.DataFrame(rows)[ID_COLUMNS + LAYER_B + ["kpi_note"]]
+        rows.append({**{c: r.get(c, "") for c in ID_COLUMNS}, **dict(zip(END_COLUMNS, end_state(ts, r["status"]))),
+                     **compute(ts, ev, r)})
+    return pd.DataFrame(rows)[ID_COLUMNS + END_COLUMNS + LAYER_B + ["kpi_note"]]
 
 
 def export_layer_a(run_dir, seeds):
@@ -193,7 +226,14 @@ def write_md(t, path):
     """Median per scenario entry x scheduler; "(n/m)" = runs with a value / all runs."""
     cols = ["fct_s", "stall_dur_s", "min_thr_mbps", "switch_time_s", "reentry_time_s", "bad_path_tx_ratio",
             "retrans_ratio", "p95_pkt_delay_ms", "p99_pkt_delay_ms"]
-    lines = ["Median over the seeds that have a value (values / runs).", "",
+    kind = (t["end_type"] + t["end_detail"].map(lambda d: " " + d if d else "")).replace("", "unknown")
+    order = [e for k in END_TYPES for e in ([k + " timer_off", k + " timer_on"] if k == "stalled" else [k])] + ["unknown"]
+    order = [k for k in order if kind.eq(k).any()]
+    lines = ["How the runs ended (number of runs, all schedulers and seeds).", "",
+             "| scenario | runs | " + " | ".join(order) + " |", "|" + "---|" * (len(order) + 2)]
+    for e, g in kind.groupby(t["scenario"], sort=False):
+        lines.append("| %s | %d | %s |" % (e, len(g), " | ".join(str(int(g.eq(k).sum())) for k in order)))
+    lines += ["", "Median over the seeds that have a value (values / runs).", "",
              "| scenario | scheduler | " + " | ".join(cols) + " |", "|" + "---|" * (len(cols) + 2)]
     for (e, s), g in t.groupby(["scenario", "scheduler"], sort=False):
         cells = []

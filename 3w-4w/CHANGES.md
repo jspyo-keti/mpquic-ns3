@@ -2855,3 +2855,21 @@ FixedRatio는 목표 경로의 창이 차면 항상 기다린다. `--ratioMode`,
 - 후: `시뮬레이션 8 s (앱 7 s)  P0 fade_recover: 20 Mbps, 6 ms, loss 0.0005`
 - 로그 이름은 "Link events (app time)"에서 "링크 이벤트"로 바꿨다. `BothTimes`는 `visual.cc`에 있다.
 - 기존 `netsim.json`, `netsim_pkts.json` 112개도 로그 문구만 같은 형식으로 바꿨다.
+
+## 종료 유형 분류 (브랜치 feat/w3-end-type)
+
+미완료(`incomplete`) 하나에 조기 종료, 멈춤, 시간 부족이 섞여 있어 나눴다. `kpi.py`만 고쳤고 시뮬레이션 프로그램과 `runs.csv`는 그대로다.
+
+```diff
+-    return pd.DataFrame(rows)[ID_COLUMNS + LAYER_B + ["kpi_note"]]
++    return pd.DataFrame(rows)[ID_COLUMNS + END_COLUMNS + LAYER_B + ["kpi_note"]]
+```
+
+- `end_state(ts, status)`: `completed / early_close / stalled(timer_off, timer_on) / time_limit / crashed / killed`. 정의는 README "종료 유형".
+- `kpi_summary.md` 맨 위에 시나리오별 유형 개수 표를 추가했다.
+- 최종 결과 폴더 4개를 다시 집계했다. 기존 열의 값과 `layer_a/`는 바뀌지 않았다.
+
+| 2026-12-22 최종 결과 | 완료 | 조기 종료 | 멈춤(타이머 꺼짐) | 멈춤(타이머 켜짐) | 시간 부족 | 강제 종료 |
+|---|---|---|---|---|---|---|
+| 7종 × 정상·H1~H3 (280회) | 101 | 1 | 140 | 37 | 0 | 1 |
+| FixedRatio (130회) | 63 | 0 | 18 | 21 | 28 | 0 |
