@@ -151,6 +151,16 @@ public:
   Ptr<Packet> Extract (uint32_t maxSize);
 
   /**
+   * Extract the in-order data that starts at a stream offset. Unlike Extract, which takes frames from
+   * the front of the list whatever their offset, data before the offset (already delivered, e.g. a
+   * retransmission with other frame boundaries) is dropped.
+   *
+   * \param offset the next offset expected by the application
+   * \return the bytes from offset up to the first hole, 0 if there are none
+   */
+  Ptr<Packet> ExtractFrom (uint64_t offset);
+
+  /**
    * Get the total amount of data received in a stream
    * which has received a frame with the FIN bit set
    *
