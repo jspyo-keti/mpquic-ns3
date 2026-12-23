@@ -3,6 +3,7 @@
 #include "link-state.h"
 #include "visual.h"
 #include "ns3/traffic-control-module.h"
+#include <set>
 // mpquic-bulk-send-application.h reuses bulk-send's include guard
 #undef BULK_SEND_APPLICATION_H
 #include "ns3/mpquic-bulk-send-application.h"
@@ -28,6 +29,18 @@ struct QuicPeek : public QuicSocketBase
   static Ptr<MpQuicScheduler> QuicSocketBase::*Scheduler ()
   {
     return &QuicPeek::m_scheduler;
+  }
+  static Ptr<QuicL5Protocol> QuicSocketBase::*L5 ()
+  {
+    return &QuicPeek::m_quicl5;
+  }
+};
+
+struct StreamPeek : public QuicStreamBase
+{
+  static Ptr<QuicStreamRxBuffer> QuicStreamBase::*RxBuffer ()
+  {
+    return &StreamPeek::m_rxBuffer;
   }
 };
 
@@ -68,6 +81,8 @@ struct TsState
   AnimationInterface *anim = 0;
   std::vector<uint32_t> animCounters;
   const uint64_t *appRx = 0;                // bytes delivered to the server application
+  Ptr<Node> srv;                            // server node: its QUIC sockets hold the receive buffer
+  std::vector<Ptr<netsimulyzer::XYSeries> > nsBuf;   // send buffer, receive buffer, delivered to the application
   std::map<std::pair<uint32_t, uint32_t>, Time> sentAt;   // (path, packet number) of data packets on the way
   std::vector<double> delayMs;              // one-way delay of delivered data packets
 };
@@ -307,6 +322,39 @@ TsTakeEvents (uint32_t k, double tApp)
   return out;
 }
 
+// Bytes that reached the server but wait for missing earlier data (reordering buffers of all streams).
+static uint64_t
+TsRecvBuffer ()
+{
+  // The connection socket is a clone made by QuicL4Protocol, unknown to PacketSink.
+  ObjectVectorValue bindings;
+  g_ts.srv->GetObject<QuicL4Protocol> ()->GetAttribute ("SocketList", bindings);
+  std::set<Ptr<QuicSocketBase> > socks;
+  for (ObjectVectorValue::Iterator i = bindings.Begin (); i != bindings.End (); ++i)
+    {
+      PointerValue p;
+      i->second->GetAttribute ("QuicSocketBase", p);
+      socks.insert (p.Get<QuicSocketBase> ());       // one binding per path may share the socket
+    }
+  uint64_t sum = 0;
+  for (const Ptr<QuicSocketBase> &q : socks)
+    {
+      if (!q || !((*q).*QuicPeek::L5 ()))
+        {
+          continue;
+        }
+      for (const std::pair<const uint64_t, uint64_t> &m : g_ts.maxOffset)     // every stream that carried data
+        {
+          Ptr<QuicStreamBase> st = ((*q).*QuicPeek::L5 ())->SearchStream (m.first);
+          if (st)
+            {
+              sum += ((*st).*StreamPeek::RxBuffer ())->Size ();
+            }
+        }
+    }
+  return sum;
+}
+
 static void
 TsSample ()
 {
@@ -338,6 +386,14 @@ TsSample ()
       IntegerValue schedType;
       sch->GetAttribute ("SchedulerType", schedType);
       const bool fixedRatio = schedType.Get () == MpQuicScheduler::FIXED_RATIO;
+      const uint64_t sendBuffer = txb->AppSize ();    // not sent yet or waiting to be sent again
+      const uint64_t recvBuffer = TsRecvBuffer ();
+      if (!g_ts.nsBuf.empty ())
+        {
+          g_ts.nsBuf[0]->Append (now, sendBuffer / 1e6);
+          g_ts.nsBuf[1]->Append (now, recvBuffer / 1e6);
+          g_ts.nsBuf[2]->Append (now, *g_ts.appRx / 1e6);
+        }
       for (uint32_t k = 0; k < g_ts.p.size () && k < sf.size (); ++k)
         {
           TsPath &tp = g_ts.p[k];
@@ -382,7 +438,7 @@ TsSample ()
                    << txRate << "," << tx[k] << "," << rx[k] << "," << *g_ts.appRx << "," << tp.txPkts << ","
                    << tp.retxPkts << "," << tp.retxFrames << "," << tp.retxBytes << "," << tp.dropData << ","
                    << tp.dropAck << "," << tp.qdropData << "," << tp.qdropAck << ","
-                   << (fixedRatio ? sch->GetRatioAssigned (k) : 0) << "\n";
+                   << (fixedRatio ? sch->GetRatioAssigned (k) : 0) << "," << sendBuffer << "," << recvBuffer << "\n";
           tp.lastTx = tx[k];
           tp.lastRx = rx[k];
           tp.lastLoss = loss;
@@ -444,6 +500,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.interval = tsInterval;
   g_ts.stop = stopTime;
   g_ts.app = sourceApp;
+  g_ts.srv = srv;
   g_ts.fm = flowmon;
   g_ts.mon = monitor;
   g_ts.paths = paths;
@@ -457,7 +514,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
               "rto_count,alarm_running,alarm_type,tx_rate_mbps,tx_bytes_total,rx_bytes_total,"
               "app_rx_bytes_total,tx_pkts_total,retrans_pkts_total,retrans_frames_total,"
               "retrans_bytes_total,drop_data_pkts_total,drop_ack_pkts_total,qdrop_data_pkts_total,"
-              "qdrop_ack_pkts_total,sched_pkts_total\n";
+              "qdrop_ack_pkts_total,sched_pkts_total,send_buffer_bytes,recv_buffer_bytes\n";
   for (uint32_t k = 0; k < n; ++k)
     {
       (*paths)[k].neck.Get (1)->TraceConnectWithoutContext ("PhyRxDrop", MakeBoundCallback (&TsDrop, k, true));
@@ -517,6 +574,27 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
               coll->Add (xs);
             }
         }
+      // Where the data is (whole connection, not per path): left at the client, waiting at the
+      // server behind missing data, delivered to the server application. The second chart shows
+      // the receive buffer alone on its own scale.
+      const std::pair<const char *, netsimulyzer::Color3Value> buf[3] = {
+        {"송신 버퍼 (클라이언트)", netsimulyzer::ORANGE_VALUE},
+        {"수신 버퍼 (서버, 순서 대기)", netsimulyzer::PURPLE_VALUE},
+        {"앱이 받음 (서버, 누적)", netsimulyzer::GREEN_VALUE}};
+      Ptr<netsimulyzer::SeriesCollection> where = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+      where->SetAttribute ("Name", StringValue ("데이터 위치: 송신 버퍼, 수신 버퍼, 앱 (MB)"));
+      for (uint32_t j = 0; j < 3; ++j)
+        {
+          Ptr<netsimulyzer::XYSeries> xs = NsMakeSeries (nsOrch, buf[j].first, buf[j].second);
+          PointerValue y;
+          xs->GetAttribute ("YAxis", y);
+          y.Get<netsimulyzer::ValueAxis> ()->SetAttribute ("Name", StringValue ("MB"));
+          where->Add (xs);
+          g_ts.nsBuf.push_back (xs);
+        }
+      Ptr<netsimulyzer::SeriesCollection> waiting = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
+      waiting->SetAttribute ("Name", StringValue ("수신 버퍼: 앞 데이터를 기다리는 양 (서버, MB)"));
+      waiting->Add (g_ts.nsBuf[1]);
       Ptr<netsimulyzer::SeriesCollection> cmp = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
       cmp->SetAttribute ("Name", StringValue ("경로별 SRTT 비교: 코드 값과 EWMA (ms)"));
       for (uint32_t k = 0; k < n; ++k)
@@ -570,6 +648,7 @@ TimeseriesClose ()
       g_ts.out.close ();
       g_ts.sock = 0;
       g_ts.app = 0;
+      g_ts.srv = 0;
       g_ts.mon = 0;
       g_ts.anim = 0;
     }
