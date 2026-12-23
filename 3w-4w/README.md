@@ -33,7 +33,7 @@
 | `plot_timeline.py` | 시나리오별 시간표 그림: 실행 1회가 한 줄. 앱 수신·멈춤, P0·P1 수신 속도, 종료 유형. `plot_sweep.py`가 자동으로 부름 |
 | `plot_w3_summary.py` | 3주차 통과 기준 2개의 요약 그림: ID 7 배정·실제 비율과 RTT 비교, 5-seed 실행 결과·시간, 대표 seed 시계열 한 장 |
 | `plot_paper.py` | 발표·논문용 처리율 그림, 실행마다 한 장(`wns3-draw-figures` 스타일, 영문, P0 파랑·P1 빨강): `python3 plot_paper.py <결과 폴더>/raw/<실행> ... --out <폴더>`. `C:/Windows/Fonts/times*.ttf`를 `fonts/`에 복사해야 한다 |
-| `plot_style.py` | 시간 그림의 색, 국문 이름, 글꼴. 국문 글꼴(예: `C:/Windows/Fonts/malgun.ttf`)을 `fonts/`에 복사해야 한다(git에는 넣지 않음) |
+| `plot_style.py` | 그림의 색, 국문 이름, 글꼴(한글 맑은 고딕, 영문·숫자 Times New Roman). `C:/Windows/Fonts/`의 `malgun.ttf`, `malgunbd.ttf`, `times*.ttf`를 `fonts/`에 복사해야 한다(git에는 넣지 않음). 처음 그릴 때 두 글꼴을 합친 `fonts/_TimesMalgun-*.ttf`를 만든다(약 16초) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
@@ -188,6 +188,7 @@ D=results/<날짜>_w3_handover
 python3 plot_sweep.py $D                           # KPI 그림(07_stall, 08_switch, 09_bad_path)과 시간표 그림(timeline/)
 python3 kpi.py $D                                  # KPI만 다시 계산할 때 (sweep이 끝나면 자동으로 한 번 계산됨)
 python3 plot_3panel.py $D/raw/*_ho_*__s1 --out $D/plots/panel3
+python3 plot_paper.py $D/raw/*_ho_*__s1 --out results/<날짜>_w3_paper_figs
 R=results/<날짜>_w3_ratio
 python3 plot_w3_summary.py --check $D --ratio ${R}_cc1 ${R}_cc0 --rtt ${R}_rtt/rtt_control.csv --out results/<날짜>_w3_summary
 ```

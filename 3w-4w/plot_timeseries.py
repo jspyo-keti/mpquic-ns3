@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from log_columns import read_timeseries  # noqa: E402
+from plot_style import use_korean_font  # noqa: E402
 
 LW = 2.6
 PATH_COLOR = {0: "tab:blue", 1: "tab:red", 2: "tab:green", 3: "tab:orange"}
@@ -101,6 +102,7 @@ def main():
     ap.add_argument("run_dir")
     ap.add_argument("--tmax", type=float, default=None, help="x-axis end (app time, s)")
     a = ap.parse_args()
+    use_korean_font()
     ts = read_timeseries(os.path.join(a.run_dir, "timeseries.csv"))
     evp = os.path.join(a.run_dir, "events.csv")
     ev = pd.read_csv(evp) if os.path.exists(evp) else None

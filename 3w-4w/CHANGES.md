@@ -2930,3 +2930,15 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 
 - `plot_style.py`: `use_paper_style()` 추가. 시험: `tests/test_plot_paper.py`.
 - 그림: `results/20261223_w3_paper_figs/`(H1~H3 × 프로파일 2개, MinRTT, seed 1).
+
+## 그림 글꼴 통일 (브랜치 feat/w3-fig-fonts)
+
+모든 그림의 한글을 맑은 고딕, 영문·숫자를 Times New Roman으로 맞추고 203장을 다시 그렸다. 시뮬레이션은 다시 돌리지 않았고 CSV·MD 결과 파일은 앞뒤 md5가 같다.
+
+| 파일 | before | after |
+|---|---|---|
+| `plot_style.py` | `fonts/`의 첫 글꼴 하나(맑은 고딕)만 사용 | 두 글꼴을 합친 글꼴을 만들어 사용. 파일이 없으면 예전처럼 하나만 사용 |
+| `plot_sweep.py` | 시간표 그림에만 글꼴 적용 | 모든 그림에 적용 |
+| `plot_timeseries.py`, `ratio_check.py` | matplotlib 기본 글꼴 | 같은 글꼴 적용 |
+
+글꼴을 합친 이유: 컨테이너의 matplotlib 3.5는 한 문자열을 글꼴 하나로만 그려서 한글과 영문의 글꼴을 따로 지정할 수 없다.

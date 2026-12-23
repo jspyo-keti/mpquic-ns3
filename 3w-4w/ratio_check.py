@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from log_columns import read_timeseries  # noqa: E402
+from plot_style import use_korean_font  # noqa: E402
 
 WIRE = 1520   # IP bytes of one full data packet as FlowMonitor counts it (before fragmentation)
 CC = {0: "NewReno", 1: "OLIA"}
@@ -72,6 +73,7 @@ def main():
     ap.add_argument("run_dirs", nargs="+")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    use_korean_font()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     d = pd.DataFrame([r for x in a.run_dirs for r in load(x)])

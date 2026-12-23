@@ -245,6 +245,7 @@ def main():
     ap.add_argument("run_dir")
     ap.add_argument("--tmax", type=float, default=15, help="x-axis end of the time charts (app time, s)")
     a = ap.parse_args()
+    use_korean_font()
     run = Path(a.run_dir)
     d = load_runs(run / "runs.csv")
     entries = list(dict.fromkeys(d["scenario"]))
@@ -280,7 +281,6 @@ def main():
             bars(k, ho, scheds, col, ylabel, "%s (bar = median, dots = %s)" % (title, n), out / name)
     for e in entries:
         ts_figs(run / "raw", e, scheds, seeds, a.tmax, out / "timeseries")
-    use_korean_font()
     draw_all(run, out / "timeline", TIMELINE_TMAX)
     print("%d runs -> %s (%d PNG)" % (len(d), out, len(list(out.rglob("*.png")))))
 
