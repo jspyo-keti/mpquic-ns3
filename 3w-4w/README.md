@@ -32,6 +32,7 @@
 | `plot_3panel.py` | 1회 실행의 3단 그림: 링크 상태와 앱 멈춤 띠, 경로별 수신 속도(링크 속도와 비교), RTT·cwnd·전송 중, 누적 수신 |
 | `plot_timeline.py` | 시나리오별 시간표 그림: 실행 1회가 한 줄. 앱 수신·멈춤, P0·P1 수신 속도, 종료 유형. `plot_sweep.py`가 자동으로 부름 |
 | `plot_w3_summary.py` | 3주차 통과 기준 2개의 요약 그림: ID 7 배정·실제 비율과 RTT 비교, 5-seed 실행 결과·시간, 대표 seed 시계열 한 장 |
+| `plot_paper.py` | 발표·논문용 처리율 그림, 실행마다 한 장(`wns3-draw-figures` 스타일, 영문, P0 파랑·P1 빨강): `python3 plot_paper.py <결과 폴더>/raw/<실행> ... --out <폴더>`. `C:/Windows/Fonts/times*.ttf`를 `fonts/`에 복사해야 한다 |
 | `plot_style.py` | 시간 그림의 색, 국문 이름, 글꼴. 국문 글꼴(예: `C:/Windows/Fonts/malgun.ttf`)을 `fonts/`에 복사해야 한다(git에는 넣지 않음) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
