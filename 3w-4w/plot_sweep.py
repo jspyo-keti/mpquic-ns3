@@ -15,6 +15,8 @@ Writes <run>/plots/:
                         entries only; a dot = one seed with a value
   timeseries/<entry>_<variable>.png   one panel per scheduler; line = median over the seeds, band =
                         min..max; P0 solid blue, P1 dashed red; gray = path cut, orange = degraded
+  timeline/<entry>.png  every run as one row over time (plot_timeline.py): use this one to see stalls, the
+                        median above mixes finished and stalled runs
   summary.csv, summary.md   medians per scenario entry x scheduler
 At a given time the median uses only the seeds whose run has not ended yet.
 """
@@ -28,6 +30,8 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from log_columns import read_timeseries  # noqa: E402
+from plot_style import use_korean_font  # noqa: E402
+from plot_timeline import TIMELINE_TMAX, draw_all  # noqa: E402
 from plot_timeseries import LW, PATH_COLOR, PATH_STYLE, shade_events  # noqa: E402
 
 ORDER = ["RR", "MinRTT", "BLEST", "ECF", "Peekaboo", "EAT", "MinRTT-multi"]
@@ -276,6 +280,8 @@ def main():
             bars(k, ho, scheds, col, ylabel, "%s (bar = median, dots = %s)" % (title, n), out / name)
     for e in entries:
         ts_figs(run / "raw", e, scheds, seeds, a.tmax, out / "timeseries")
+    use_korean_font()
+    draw_all(run, out / "timeline", TIMELINE_TMAX)
     print("%d runs -> %s (%d PNG)" % (len(d), out, len(list(out.rglob("*.png")))))
 
 
