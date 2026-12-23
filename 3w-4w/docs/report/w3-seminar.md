@@ -31,7 +31,7 @@
 
 ## 2. 5-seed 결과
 
-`results/20261222_w3-check`, 25 MB 전송, OLIA, 최대 60 s, 280회: 완료 101, 미완료 178, 강제 종료 1.
+`results/20261222_w3_handover`(그림 `results/20261222_w3_summary/2a_check_runs.png`), 25 MB 전송, OLIA, 최대 60 s, 280회: 완료 101, 미완료 178, 강제 종료 1.
 
 완료 수 (seed 5개 중)와 완료한 실행의 `fct_s` 중앙값
 
@@ -46,6 +46,8 @@
 H1은 완료한 실행만으로 `fct_s`를 비교하면 안 된다. 완료 수가 1~5로 다르고, 느리게 끝난 스케줄러가 완료 수는 더 많기도 하다.
 
 ## 3. 워크스루 (wifi5g, seed 1)
+
+한 장 요약: `results/20261222_w3_summary/2b_series_wifi5g.png`, `2b_series_drone.png`(7종 × H1~H3, seed 1).
 
 그림: `results/20261222_w3_handover/plots/panel3/`의 `wifi5g_<시나리오>__<스케줄러>__s1.png`, 5-seed 전체는 `plots/timeline/<프로파일>_<시나리오>.png`. 정지 구간은 앱 수신이 직전 1 s 평균의 10% 미만으로 0.2 s 이상 이어진 구간이다.
 
@@ -65,6 +67,8 @@ H1은 완료한 실행만으로 `fct_s`를 비교하면 안 된다. 완료 수�
 - `switch_time_s`는 여섯 경우 모두 0~0.5 s로 짧다. P1로는 패킷이 계속 도착하기 때문이다. **경로는 전환됐지만 앱은 멈춰 있으므로** `stall_dur_s`와 함께 읽어야 한다.
 
 고정 비율(ID 7)로 이벤트 시각에 P0를 비운 실행(`w3-ratio-ho`, seed 1, 6회)도 wifi5g H1만 14.69 s에 완료했고 나머지 5회는 미완료다. 단절 시각에 맞춰 비워도 이미 P0에 나가 있는 데이터는 남는다.
+
+ID 7의 비율 검증: 배정 비율은 목표와 같고, 실제 비율의 차이는 스케줄러를 거치지 않는 패킷(주로 TLP)에서 생긴다. RTT를 같게 해도 차이는 남으며, RTT 비대칭은 차이를 P0 쪽으로 옮긴다. 그림 `results/20261222_w3_summary/1a_id7_ratio.png`, `1b_id7_rtt.png`, 설명 `docs/experiment/fixed-ratio-check.md`.
 
 ## 4. 참고 문헌
 
