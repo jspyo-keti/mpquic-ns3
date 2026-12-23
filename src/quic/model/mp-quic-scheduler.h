@@ -103,7 +103,7 @@ private:
   std::vector <uint64_t> m_ratioBase;       //!< m_ratioAssigned when TargetRatio was last set
 
   uint32_t m_rate;
-  uint16_t m_lostPackets;
+  uint16_t m_lostPackets = 0;
   uint16_t m_lambda;
   uint16_t m_bVar;
   uint8_t m_waiting = 0;
@@ -120,8 +120,8 @@ private:
   std::vector <MatrixXd> A;
   std::vector <VectorXd> b;
   VectorXd peek_x = VectorXd::Constant(6,0);
-  double T_r, g = 1, R = 0, T_e;
-  double rtt[8];
+  double T_r = 0, g = 1, R = 0, T_e = 0;
+  double rtt[8] = {};                 //!< last RTT per path; 0 = no sample yet, PeekabooReward then uses 10
 };
 
 } // namespace ns3

@@ -136,8 +136,8 @@ public:
   uint32_t              m_ackBytesSent    {0};              //!< amount of ACK-only bytes sent
 
   //For OLIA use
-  uint32_t m_bytesBeforeLost1;
-  uint32_t m_bytesBeforeLost2;
+  uint32_t m_bytesBeforeLost1 {0};              //!< bytes acknowledged between the last two losses
+  uint32_t m_bytesBeforeLost2 {0};              //!< bytes acknowledged since the last loss
 };
 
 /**
@@ -893,10 +893,10 @@ protected:
   bool m_quicCongestionControlLegacy;             //!< Quic Congestion control if true, TCP Congestion control if false
   bool m_queue_ack;                               //!< Indicates a request for a queue ACK if true
   uint32_t m_numPacketsReceivedSinceLastAckSent;  //!< Number of packets received since last ACK sent
-  uint32_t m_lastMaxData;                                                 //!< Last MaxData ACK
-  uint32_t m_maxDataInterval;                                     //!< Interval between successive MaxData frames in ACKs
+  uint32_t m_lastMaxData {0};                                             //!< Last MaxData ACK
+  uint32_t m_maxDataInterval {10};                                //!< Interval between successive MaxData frames in ACKs
 
-  uint32_t m_initialPacketSize; //!< size of the first packet to be sent durin the handshake (at least 1200 bytes, per RFC)
+  uint32_t m_initialPacketSize {0}; //!< size of the first packet to be sent durin the handshake (at least 1200 bytes, per RFC)
 
   // Pacing timer
   Timer m_pacingTimer       {Timer::REMOVE_ON_DESTROY}; //!< Pacing Event
@@ -954,7 +954,7 @@ protected:
   Ptr<MpQuicPathManager> m_pathManager;
   Ptr<MpQuicScheduler> m_scheduler;
   std::vector <Ptr<MpQuicSubFlow>> m_subflows;
-  uint8_t m_currentPathId;
+  uint8_t m_currentPathId {0};
   Address m_currentFromAddress;
   
 
