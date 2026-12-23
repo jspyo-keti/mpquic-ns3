@@ -1502,9 +1502,20 @@ QuicSocketBase::DoRetransmit (std::vector<Ptr<QuicSocketTxItem> > lostPackets, u
                                << " BufferedSize " << m_txBuffer->AppSize ()
                                << " MaxPacketSize " << GetSegSize ());
 
-  // Send the retransmitted data
-  NS_LOG_INFO ("Retransmitted packet, next sequence number " << m_subflows[pathId]->m_tcb->m_nextTxSequence);
-  SendDataPacket (next, toRetx, m_connected,pathId);
+  // Send the retransmitted data, in packets of the usual size
+  uint32_t s = std::min (toRetx, GetSegSize ());
+  while (true)
+    {
+      NS_LOG_INFO ("Retransmitted packet, next sequence number " << m_subflows[pathId]->m_tcb->m_nextTxSequence);
+      uint32_t sent = SendDataPacket (next, s, m_connected, pathId);
+      if (sent == 0 || sent >= toRetx)
+        {
+          break;
+        }
+      toRetx -= sent;
+      s = GetSegSize ();
+      next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
+    }
 }
 
 void
