@@ -602,6 +602,7 @@ QuicSocketBase::QuicSocketBase (const QuicSocketBase& sock)   // Copy constructo
     m_couldContainTransportParameters (sock.m_couldContainTransportParameters),
     m_rto (sock.m_rto),
     m_drainingPeriodTimeout (sock.m_drainingPeriodTimeout),
+    m_flushOnClose (sock.m_flushOnClose),
     m_closeOnEmpty (sock.m_closeOnEmpty),
     m_lastRtt (sock.m_lastRtt),
     m_quicCongestionControlLegacy (sock.m_quicCongestionControlLegacy),
@@ -609,10 +610,12 @@ QuicSocketBase::QuicSocketBase (const QuicSocketBase& sock)   // Copy constructo
     m_numPacketsReceivedSinceLastAckSent (sock.m_numPacketsReceivedSinceLastAckSent),
     m_lastMaxData(0),
     m_maxDataInterval(10),
+    m_initialPacketSize (sock.m_initialPacketSize),
     m_pacingTimer (Timer::REMOVE_ON_DESTROY),
     m_txTrace (sock.m_txTrace),
     m_rxTrace (sock.m_rxTrace),
     m_enableMultipath(sock.m_enableMultipath),
+    m_ccType (sock.m_ccType),
     m_pathManager(sock.m_pathManager),
     m_scheduler (sock.m_scheduler),
     m_subflows (sock.m_subflows)
@@ -623,7 +626,8 @@ QuicSocketBase::QuicSocketBase (const QuicSocketBase& sock)   // Copy constructo
   m_rxBuffer = CopyObject (sock.m_rxBuffer);
 
   m_receivedPacketNumbers = std::vector<SequenceNumber32> ();
-
+  m_schedulingTypeId = sock.m_schedulingTypeId;
+  m_defaultLatency = sock.m_defaultLatency;
 
   // m_tcb = CopyObject (sock.m_tcb);
   if (sock.m_congestionControl)
