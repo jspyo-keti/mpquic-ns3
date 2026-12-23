@@ -75,6 +75,7 @@ main (int argc, char *argv[])
     
     string myRandomNo = "5242880";
     string lossrate = "0.0000";
+    string lossunit = "byte";
 
     double rate0a = 5.0;
     double rate1a = 10.0;
@@ -110,9 +111,11 @@ main (int argc, char *argv[])
     cmd.AddValue ("Size", "e.g. 80", myRandomNo);
     cmd.AddValue ("Seed", "e.g. 80", seed);
     cmd.AddValue ("LossRate", "e.g. 0.0001", lossrate);
+    cmd.AddValue ("LossUnit", "what LossRate counts: byte (original scripts) or packet (IP packet)", lossunit);
     cmd.AddValue ("Select", "e.g. 0.0001", mselect);
     cmd.AddValue ("CcType", "in use congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
     cmd.Parse (argc, argv);
+    NS_ABORT_MSG_IF (lossunit != "byte" && lossunit != "packet", "LossUnit must be byte or packet");
 
     NS_LOG_INFO("\n\n#################### SIMULATION SET-UP ####################\n\n\n");
     
@@ -149,6 +152,7 @@ main (int argc, char *argv[])
     
     Ptr<RateErrorModel> em = CreateObjectWithAttributes<RateErrorModel> (
     "RanVar", StringValue ("ns3::UniformRandomVariable[Min=0.0|Max=1.0]"),
+    "ErrorUnit", EnumValue (lossunit == "packet" ? RateErrorModel::ERROR_UNIT_PACKET : RateErrorModel::ERROR_UNIT_BYTE),
     "ErrorRate", DoubleValue (stod(lossrate)));
 
     Ptr<UniformRandomVariable> rateVal0 = CreateObject<UniformRandomVariable> ();

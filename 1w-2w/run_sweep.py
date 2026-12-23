@@ -61,14 +61,14 @@ SCHEDULERS = {
 SCHED_ORDER = list(SCHEDULERS)
 
 PROGRAM_ARGS = ["Rate0a", "Rate0b", "Delay0a", "Delay0b", "Rate1a", "Rate1b", "Delay1a", "Delay1b",
-                "LossRate", "Size", "BLambda", "BVar", "CcType"]
+                "LossRate", "LossUnit", "Size", "BLambda", "BVar", "CcType"]
 
 COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "complete",
            "ct_abs_s", "completion_s", "goodput_mbps",
            "p0_rx_bytes", "p1_rx_bytes", "p0_share", "p0_rx_pkts", "p1_rx_pkts",
            "p0_mean_delay_ms", "p1_mean_delay_ms", "p0_last_rx_s", "p1_last_rx_s",
            "last_offset", "max_ooo_buf_bytes", "n_frames",
-           "size", "loss_rate", "cc_type", "program", "wall_s", "returncode", "note", "cmd"]
+           "size", "loss_rate", "loss_unit", "cc_type", "program", "wall_s", "returncode", "note", "cmd"]
 
 PAPER_COMPLETE_RATIO = 5000000 / 5242800
 
@@ -136,7 +136,7 @@ def load_scenarios():
             if "LossRate" not in params:
                 raise SystemExit(f"scenario {name}: settings {r['paths']} disagree on loss; set params.LossRate")
         # Size/CcType/BLambda/BVar may sit at top level (defaults) or in params
-        for k in ("Size", "BLambda", "BVar", "CcType"):
+        for k in ("LossUnit", "Size", "BLambda", "BVar", "CcType"):
             if k in r and k not in params:
                 params[k] = r[k]
         r["params"] = params
@@ -229,7 +229,8 @@ def run_one(job, keep_raw, raw_root, timeout):
     exe = REPO / "build" / "scratch" / prog
     args = [str(exe), f"--Seed={seed}", f"--SchedulerType={sid}"] + [f"--{k}={p[k]}" for k in PROGRAM_ARGS if k in p]
     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
-           "size": p.get("Size"), "loss_rate": p.get("LossRate"), "cc_type": p.get("CcType"),
+           "size": p.get("Size"), "loss_rate": p.get("LossRate"),
+           "loss_unit": p.get("LossUnit", "byte"), "cc_type": p.get("CcType"),
            "program": prog, "cmd": " ".join(args[1:])}
     env = dict(os.environ)
     env["LD_LIBRARY_PATH"] = str(REPO / "build" / "lib") + ":" + env.get("LD_LIBRARY_PATH", "")
@@ -325,6 +326,9 @@ def main():
         k, v = kv.split("=", 1)
         if k not in PROGRAM_ARGS:
             raise SystemExit(f"--set {k}: not one of {PROGRAM_ARGS}")
+        if k == "LossUnit":
+            overrides[k] = v
+            continue
         overrides[k] = float(v) if "." in v or "e" in v.lower() else int(v)
     scheds = SCHED_ORDER if a.schedulers == ["all"] else a.schedulers
     for s in scheds:
