@@ -1,6 +1,6 @@
 # 사전 점검: 점검 중 발견한 코드 이상 (고치지 않고 기록)
 
-사전 점검 ①~④를 하면서 찾은 코드 이상 9건과, 3주차 5-seed 실행(2026-12-22)에서 찾은 4건(10~13번), 발표 자료에 "추가로 확인할 항목"으로 적어 둔 2건(14~15번)을 한곳에 모았다. 모두 `src/quic`을 **고치지 않고** 기록만 한다. 1~2주차 실험은 모두 이 동작 그대로 돌았으므로, 고치면 1~2주차 기준선과 직접 비교할 수 없다. 처리 방향(시뮬레이터 패치 vs 시나리오 범위 조정)은 3주차 중간 세미나에서 정한다.
+사전 점검 ①~④를 하면서 찾은 코드 이상 9건과, 3주차 5-seed 실행(2026-12-22)에서 찾은 4건(10~13번), 발표 자료에 "추가로 확인할 항목"으로 적어 둔 2건(14~15번), 최종 결과 검증에서 찾은 1건(16번)을 한곳에 모았다. 모두 `src/quic`을 **고치지 않고** 기록만 한다. 1~2주차 실험은 모두 이 동작 그대로 돌았으므로, 고치면 1~2주차 기준선과 직접 비교할 수 없다. 처리 방향(시뮬레이터 패치 vs 시나리오 범위 조정)은 3주차 중간 세미나에서 정한다. 수정 작업은 GitHub 이슈([#41~#51](https://github.com/jspyo-keti/mpquic-ns3/issues))에서 추적한다.
 
 - 코드 줄 번호는 브랜치 `feat/w3-w4-handover` 기준이다. 파일 이름만 적은 것은 `src/quic/model/` 아래 파일이다.
 - "확인 수준"은 다음 셋으로 나눈다.
@@ -10,23 +10,24 @@
 
 ## 요약
 
-| # | 항목 | 위치 | 의도 | 실제 동작 | 확인 수준 |
-|---|---|---|---|---|---|
-| 1 | RTO 백오프 | `quic-socket-base.cc` 1453 | 2ⁿ배로 증가 | `^`가 XOR → 실제 간격 ×2, ×2, ×3, ×0, ×1. **네 번째 RTO가 즉시 울림** | 코드 |
-| 2 | 핸드셰이크 타이머 백오프 | `quic-socket-base.cc` 1429 | 2ⁿ배로 증가 | 같은 XOR | 코드 |
-| 3 | TLP 대기 시간 | `quic-socket-base.cc` 1443 | 1.5 × SRTT | 정수 나눗셈 → 1 × SRTT | 코드 |
-| 4 | SRTT·RTTVAR 갱신 | `mp-quic-congestion-ops.cc` 174~175, `quic-congestion-ops.cc` 170~171 | 7/8·1/8 가중 평균 | 계수가 정수 나눗셈으로 0 → **SRTT가 최근 표본과 0을 번갈아 가짐**, TLP·RTO가 최소값으로 자주 떨어짐 | 코드, 실행 |
-| 5 | 시간 기반 손실 판정 비율 | `quic-socket-base.cc` 177, 419 | 9/8 | 정수 나눗셈 → 1.0 (판정이 꺼져 있어 지금은 영향 없음) | 코드 |
-| 6 | TLP 횟수 증가 순서 | `quic-socket-base.cc` 1542~1543 | TLP 2회 뒤 RTO | 세 번째 타이머가 아무 동작도 하지 않음 → **완전 단절 시 RTO에 도달하지 못함** | 코드, 실행 |
-| 7 | 경로 번호 매핑 | `quic-socket-base.cc` 1044~1048, `mp-quic-scheduler.cc` 113 | 경로 번호 사용 | 활성 경로 목록의 순번을 경로 번호로 씀 → 실행 중 경로를 빼면 번호가 밀림 | 코드 |
-| 8 | ACK 전용 패킷 판별 | `quic-l5-protocol.cc` 259 | MP_ACK도 ACK로 판별 | 일반 ACK만 봄 → MP_ACK만 담은 패킷에도 ACK 전송 (RFC 9000 §13.2.1 위반) | 코드, 실행(로그 집계) |
-| 9 | 소켓 Trace 연결 | `mp-quic-path-manager.cc` 89~94, 139~144 | 경로별 연결 | 경로 0 외 모든 경로를 같은 Trace에 연결, 서버 쪽 경로는 연결 안 됨 | 코드 |
-| 10 | 손실 감지 타이머 재설정 | `quic-socket-base.cc` 2460 | 응답이 없으면 만료 | ACK를 받을 때마다 다시 걸림 → ACK만 오가면 **TLP·RTO가 끝내 울리지 않음** (`ho_fade` 미완료의 주원인) | 코드, 실행(로그 1회, 5-seed 시계열) |
-| 11 | 재전송 패킷에 ACK 누적 | `quic-socket-tx-buffer.cc` 325·345, `quic-socket-base.cc` 1326 | 재전송 때 ACK는 새로 하나만 | 저장된 패킷에 ACK가 덧붙어 **재전송할 때마다 커짐**(5 B → 40 KB 이상) → `ho_fade` 1회에서 assert로 프로그램 중단 | 코드, 실행(1회). 중단 직전 단계는 추정 |
-| 12 | 초기화되지 않은 OLIA 변수 | `quic-socket-base.h` 139~140 | 같은 seed면 같은 결과 | `m_bytesBeforeLost1/2`가 쓰레기 값으로 시작 → **같은 명령을 반복해도 결과가 달라짐** | 코드, 실행(2개 조건) |
-| 13 | 멈춘 경로가 남은 OLIA 증가량 | `mp-quic-congestion-ops.cc` 240~242, `quic-socket-base.cc` 2385 | 남은 경로의 cwnd가 회복 | 멈춘 경로의 속도가 합계에 남아 증가량이 1 B 미만 → 정수 버림으로 0 → **P1 cwnd가 최소값에 고정** | 코드, 실행(1회) |
-| 14 | IP 조각화 | `quic-socket-base.cc` 137 (`MaxPacketSize` 1460) | UDP 데이터그램이 MTU 안에 들어감 | 1,460 B에 헤더가 더 붙어 MTU 1,500 B를 넘음 → **가득 찬 데이터 패킷이 매번 IP 조각 2개로 나뉨** (RFC 9000 §14 위반) → 패킷 단위 손실률이 약 2배로 작용 | 코드, 실행 |
-| 15 | 데이터 패킷의 MP_ACK 동봉 | `quic-socket-base.cc` 1324, `mp-quic-subflow.h` 99 | 새로 받은 것이 있을 때 ACK를 얹음 | 받은 번호 목록을 비우지 않음 → **데이터 패킷의 99.9%에 MP_ACK가 붙고 72% 이상이 중복** | 코드, 실행(1회) |
+| # | 항목 | 위치 | 의도 | 실제 동작 | 확인 수준 | 이슈 |
+|---|---|---|---|---|---|---|
+| 1 | RTO 백오프 | `quic-socket-base.cc` 1453 | 2ⁿ배로 증가 | `^`가 XOR → 실제 간격 ×2, ×2, ×3, ×0, ×1. **네 번째 RTO가 즉시 울림** | 코드 | [#47](https://github.com/jspyo-keti/mpquic-ns3/issues/47) |
+| 2 | 핸드셰이크 타이머 백오프 | `quic-socket-base.cc` 1429 | 2ⁿ배로 증가 | 같은 XOR | 코드 | [#47](https://github.com/jspyo-keti/mpquic-ns3/issues/47) |
+| 3 | TLP 대기 시간 | `quic-socket-base.cc` 1443 | 1.5 × SRTT | 정수 나눗셈 → 1 × SRTT | 코드 | [#47](https://github.com/jspyo-keti/mpquic-ns3/issues/47) |
+| 4 | SRTT·RTTVAR 갱신 | `mp-quic-congestion-ops.cc` 174~175, `quic-congestion-ops.cc` 170~171 | 7/8·1/8 가중 평균 | 계수가 정수 나눗셈으로 0 → **SRTT가 최근 표본과 0을 번갈아 가짐**, TLP·RTO가 최소값으로 자주 떨어짐 | 코드, 실행 | [#46](https://github.com/jspyo-keti/mpquic-ns3/issues/46) |
+| 5 | 시간 기반 손실 판정 비율 | `quic-socket-base.cc` 177, 419 | 9/8 | 정수 나눗셈 → 1.0 (판정이 꺼져 있어 지금은 영향 없음) | 코드 | [#47](https://github.com/jspyo-keti/mpquic-ns3/issues/47) |
+| 6 | TLP 횟수 증가 순서 | `quic-socket-base.cc` 1542~1543 | TLP 2회 뒤 RTO | 세 번째 타이머가 아무 동작도 하지 않음 → **완전 단절 시 RTO에 도달하지 못함** | 코드, 실행 | [#42](https://github.com/jspyo-keti/mpquic-ns3/issues/42) |
+| 7 | 경로 번호 매핑 | `quic-socket-base.cc` 1044~1048, `mp-quic-scheduler.cc` 119 | 경로 번호 사용 | 활성 경로 목록의 순번을 경로 번호로 씀 → 실행 중 경로를 빼면 번호가 밀림 | 코드 | [#51](https://github.com/jspyo-keti/mpquic-ns3/issues/51) |
+| 8 | ACK 전용 패킷 판별 | `quic-l5-protocol.cc` 259 | MP_ACK도 ACK로 판별 | 일반 ACK만 봄 → MP_ACK만 담은 패킷에도 ACK 전송 (RFC 9000 §13.2.1 위반) | 코드, 실행(로그 집계) | [#50](https://github.com/jspyo-keti/mpquic-ns3/issues/50) |
+| 9 | 소켓 Trace 연결 | `mp-quic-path-manager.cc` 89~94, 139~144 | 경로별 연결 | 경로 0 외 모든 경로를 같은 Trace에 연결, 서버 쪽 경로는 연결 안 됨 | 코드 | [#51](https://github.com/jspyo-keti/mpquic-ns3/issues/51) |
+| 10 | 손실 감지 타이머 재설정 | `quic-socket-base.cc` 2460 | 응답이 없으면 만료 | ACK를 받을 때마다 다시 걸림 → ACK만 오가면 **TLP·RTO가 끝내 울리지 않음** (`ho_fade` 미완료의 주원인) | 코드, 실행(로그 1회, 5-seed 시계열) | [#43](https://github.com/jspyo-keti/mpquic-ns3/issues/43) |
+| 11 | 재전송 패킷에 ACK 누적 | `quic-socket-tx-buffer.cc` 325·345, `quic-socket-base.cc` 1326 | 재전송 때 ACK는 새로 하나만 | 저장된 패킷에 ACK가 덧붙어 **재전송할 때마다 커짐**(5 B → 40 KB 이상) → `ho_fade` 1회에서 assert로 프로그램 중단 | 코드, 실행(1회). 중단 직전 단계는 추정 | [#44](https://github.com/jspyo-keti/mpquic-ns3/issues/44) |
+| 12 | 초기화되지 않은 OLIA 변수 | `quic-socket-base.h` 139~140 | 같은 seed면 같은 결과 | `m_bytesBeforeLost1/2`가 쓰레기 값으로 시작 → **같은 명령을 반복해도 결과가 달라지고 완료 여부까지 바뀜** | 코드, 실행(3개 조건) | [#41](https://github.com/jspyo-keti/mpquic-ns3/issues/41) |
+| 13 | 멈춘 경로가 남은 OLIA 증가량 | `mp-quic-congestion-ops.cc` 240~242, `quic-socket-base.cc` 2385 | 남은 경로의 cwnd가 회복 | 멈춘 경로의 속도가 합계에 남아 증가량이 1 B 미만 → 정수 버림으로 0 → **P1 cwnd가 최소값에 고정** | 코드, 실행(1회) | [#48](https://github.com/jspyo-keti/mpquic-ns3/issues/48) |
+| 14 | IP 조각화 | `quic-socket-base.cc` 137 (`MaxPacketSize` 1460) | UDP 데이터그램이 MTU 안에 들어감 | 1,460 B에 헤더가 더 붙어 MTU 1,500 B를 넘음 → **가득 찬 데이터 패킷이 매번 IP 조각 2개로 나뉨** (RFC 9000 §14 위반) → 패킷 단위 손실률이 약 2배로 작용 | 코드, 실행 | [#49](https://github.com/jspyo-keti/mpquic-ns3/issues/49) |
+| 15 | 데이터 패킷의 MP_ACK 동봉 | `quic-socket-base.cc` 1324, `mp-quic-subflow.h` 99 | 새로 받은 것이 있을 때 ACK를 얹음 | 받은 번호 목록을 비우지 않음 → **데이터 패킷의 99.9%에 MP_ACK가 붙고 72% 이상이 중복** | 코드, 실행(1회) | [#50](https://github.com/jspyo-keti/mpquic-ns3/issues/50) |
+| 16 | 스트림 수신 버퍼 | `quic-stream-rx-buffer.cc` 172~222, `quic-stream-base.cc` 478 | 순서대로 앱에 전달 | 순서 번호를 보지 않고 맨 앞부터 꺼냄 → **데이터 유실**, 잘못된 내용 전달 | 코드, 실행(1개 조건, 3회) | [#45](https://github.com/jspyo-keti/mpquic-ns3/issues/45) |
 
 ### 실행 확인 조건
 
@@ -376,7 +377,7 @@ cd /tmp && LD_LIBRARY_PATH=/workspace/mpquic/build/lib /workspace/mpquic/build/s
 
 5-seed(`w3-check`, 2026-12-22)의 `ho_fade` 미완료 37회 중 36회가 같은 끝 상태다(P0 in-flight > 0, 타이머 켜짐, 60 s까지 작은 패킷만 오감). `drone_none` EAT seed 2는 P1에서 같은 상태다(1,474 B). 타이머가 미뤄지는 것을 로그로 직접 본 것은 위 1회다. 미확인 패킷이 순번 차이(3개)로 손실 판정되지 않는 이유는 확인하지 않았다.
 
-나머지 1회(`wifi5g_ho_fade` BLEST seed 2)는 다르다. 두 경로 모두 in-flight 0인데 4,218 B가 모자란 채 끝났다. 원인 미확인.
+나머지 1회(`wifi5g_ho_fade` BLEST seed 2)는 다르다. 두 경로 모두 in-flight 0인데 4,218 B가 모자란 채 끝났다. 원인은 16번이다.
 
 ## 11. 재전송할 때마다 옛 ACK가 쌓여 패킷이 커짐 → 프로그램 중단
 
@@ -441,7 +442,7 @@ mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --
 | EAT | 9,163,059 / 9,164,503 / 9,165,947 / 9,246,822 | 6회 모두 8,985,434 |
 
 - 처음 찾은 계기: `w3-check` seed 1을 시각화를 켜고 다시 돌렸더니 56회 중 이 두 조건만 결과가 달랐다. 시각화를 꺼도 달라진다.
-- 차이는 앱 수신량 기준 1% 안팎이다. 다른 조건에서 얼마나 달라지는지는 재지 않았다.
+- 위 두 조건의 차이는 앱 수신량 기준 1% 안팎이지만, **조건에 따라 완료 여부까지 바뀐다.** drone `ho_mbb_emul` ECF seed 4(`--maxSimTime=60`)를 8회 돌리니 7회는 41.37 s에 완료, 1회는 6,859,674 B에서 멈춰 미완료였다(2026-12-23). `w3-check`에 기록된 실행도 미완료다. 이 조건은 0으로 초기화해 비교하지 않았다.
 - 영향: 수정 전·후를 같은 seed로 짝지어 비교할 때 이 차이가 섞인다. OLIA(`CcType=1`)만 이 값을 쓴다.
 - 수정안: 생성자에서 두 값을 0으로 초기화한다. 고치면 OLIA 결과의 숫자가 달라지므로 1~2주차 기준선도 다시 만들어야 한다.
 
@@ -560,6 +561,33 @@ wifi5g `none`, RR, seed 1, 5 MB, 클라이언트 로그(`--nsLog=quic-info`)
 ### 수정안 (세미나 안건)
 
 마지막 ACK 뒤에 새로 받은 패킷이 있을 때만 얹고, 상대가 확인한 ACK 범위는 목록에서 지운다(RFC 9000 §13.2.4). 급한 문제는 아니다. 11번을 먼저 고친다.
+
+## 16. 스트림 수신 버퍼: 순서 번호를 보지 않고 꺼내 데이터가 유실됨
+
+`wifi5g_ho_fade` BLEST seed 2가 조기 종료로 끝난 원인이다. 25,000,000 B 중 4,218 B가 앱에 도착하지 않았고, 3회 돌려도 같다(2026-12-23).
+
+```cpp
+// quic-stream-base.cc  Recv
+473  std::pair<uint64_t, uint64_t> offSetLength = m_rxBuffer->GetDeliverable (m_recvSize);   // 순서 번호가 이어지는 조각의 길이
+477      Ptr<Packet> payload = m_rxBuffer->Extract (offSetLength.second);                    // 목록 맨 앞부터 꺼냄
+478      m_recvSize += offSetLength.second;                                                  // 실제로 꺼낸 크기가 아님
+```
+
+1. 재전송된 조각의 경계가 처음과 다르면, 이미 앱에 넘긴 범위의 조각이 버퍼 앞에 남는다.
+2. `Extract`(`quic-stream-rx-buffer.cc` 172~222)는 순서 번호를 보지 않으므로 이 지난 조각을 먼저 꺼낸다.
+3. 다음 조각이 남은 길이보다 크면 요청보다 적게 꺼내고 멈춘다.
+4. `m_recvSize`에는 요청한 길이가 더해져 차이가 유실된다. 보내는 쪽은 모두 ACK받았으므로 다시 보내지 않는다.
+
+확인: 로그(`--nsLog=quic-info`)의 조각 도착 순서로 버퍼를 재현했다. 모자란 11번 모두 `Extract`가 돌려준 크기가 재현값과 같고, 합도 4,218 B다. 조각 자체는 온전했다(머리말과 내용의 합이 받은 패킷 크기와 같음).
+
+- 같은 실행에서 지난 조각이 섞였지만 크기는 맞은 경우가 45번 더 있다. 바이트 수로는 드러나지 않고 앱에 잘못된 내용이 넘어간다. 다른 실행에서도 생기는지는 확인하지 않았다.
+- 6·10번과 다르다. 양쪽 모두 끝난 것으로 알고 있어 타이머를 고쳐도 해결되지 않는다.
+- 수정안: 기대하는 순서 번호부터 꺼내고, 지난 조각은 버리고, 겹친 앞부분은 잘라 낸다. `m_recvSize`에는 실제로 꺼낸 크기를 더한다.
+
+```bash
+mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --maxSimTime=60 --commStart=1.0 \
+  --CcType=1 --BLambda=200 --BVar=0 --SchedulerType=2 --Seed=2      # summary.csv의 rx_bytes = 24,995,782
+```
 
 ## 세미나 안건
 
