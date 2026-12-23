@@ -85,13 +85,6 @@ MpQuicPathManager::InitialSubflow0 (Address localAddress, Address peerAddress)
   sFlow->SetSegSize(m_segSize);
   sFlow->m_tcb->m_initialSsThresh = m_initialSsThresh;
   m_socket->SubflowInsert(sFlow);
-  bool ok;
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to CWND0 trace");
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to SSTHR0 trace");
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT0, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to RTT0 trace");
   return sFlow;
 
 }
@@ -135,13 +128,6 @@ MpQuicPathManager::AddSubflowWithPeerAddress(Address localAddress, Address peerA
   sFlow->m_tcb->m_ssThresh = sFlow->m_tcb->m_initialSsThresh;
   m_socket->SubflowInsert(sFlow);
   m_socket->SendPathChallenge(pathId);
-  bool ok;
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd1, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to CWND trace");
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh1, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to SSTHR1 trace");
-  ok = sFlow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT1, m_socket));
-  NS_ASSERT_MSG (ok == true, "Failed connection to RTT1 trace");
   return sFlow;
 }
 

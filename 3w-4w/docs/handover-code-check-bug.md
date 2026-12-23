@@ -187,6 +187,8 @@
 
 ## 7. 경로 번호 매핑: 활성 경로 목록의 순번을 경로 번호로 씀
 
+> **수정됨**(2026-12-23, #51, 브랜치 `fix/51-path-id`). 아래는 수정 전 코드 기준이다. 바뀐 내용은 `../CHANGES.md` 참고.
+
 ```cpp
 // mp-quic-scheduler.cc  GetNextPathIdToUse
 111  MpQuicScheduler::GetNextPathIdToUse()
@@ -311,6 +313,8 @@ RFC 9000 §13.2.1: ACK 프레임만 담은 패킷은 non-ack-eliciting이다. no
 - 요인 분석에서 수정 전·후를 비교한다. 비교 지표는 처리량보다 ACK 전용 패킷 수, RTT 표본 수, 손실 판정 횟수가 직접적이다.
 
 ## 9. 소켓 Trace 연결: 경로 0 외 모든 경로가 같은 Trace
+
+> **수정됨**(2026-12-23, #51, 브랜치 `fix/51-path-id`). 아래는 수정 전 코드 기준이다. 바뀐 내용은 `../CHANGES.md` 참고.
 
 ```cpp
 // mp-quic-path-manager.cc  InitialSubflow0 (경로 0)

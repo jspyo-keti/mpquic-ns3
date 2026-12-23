@@ -324,6 +324,18 @@ QuicSocketBase::GetTypeId (void)
                      "Last RTT sample",
                      MakeTraceSourceAccessor (&QuicSocketBase::m_rttTrace1),
                      "ns3::Time::TracedValueCallback")
+    .AddTraceSource ("PathCongestionWindow",
+                     "Congestion window of any path, with the path id",
+                     MakeTraceSourceAccessor (&QuicSocketBase::m_pathCwndTrace),
+                     "ns3::QuicSocketBase::PathUint32TracedCallback")
+    .AddTraceSource ("PathSlowStartThreshold",
+                     "Slow start threshold of any path (bytes), with the path id",
+                     MakeTraceSourceAccessor (&QuicSocketBase::m_pathSsThTrace),
+                     "ns3::QuicSocketBase::PathUint32TracedCallback")
+    .AddTraceSource ("PathRtt",
+                     "Last RTT sample of any path, with the path id",
+                     MakeTraceSourceAccessor (&QuicSocketBase::m_pathRttTrace),
+                     "ns3::QuicSocketBase::PathTimeTracedCallback")
      
     // .AddTraceSource ("Tx",
     //                  "Send QUIC packet to UDP protocol",
@@ -941,9 +953,9 @@ QuicSocketBase::AppendingTx (Ptr<Packet> frame)
         }
       else
         {
-          uint32_t win;
-          for (uint16_t i = 0; i < GetActiveSubflows().size(); i++){
-            win += AvailableWindow (i);
+          uint32_t win = 0;
+          for (const Ptr<MpQuicSubFlow> &sflow : GetActiveSubflows()){
+            win += AvailableWindow (sflow->m_flowId);
           }
           
           NS_LOG_DEBUG ("Added packet to the buffer - txBufSize = " << m_txBuffer->AppSize ()
@@ -1045,6 +1057,10 @@ QuicSocketBase::SendPendingData (bool withAck)
 
   for (uint8_t sendingPathId = 0; sendingPathId < sendP.size(); sendingPathId++)
   {
+    if (sendP[sendingPathId] <= 0 && m_subflows[sendingPathId]->m_subflowState != MpQuicSubFlow::Active)
+    {
+      continue;     // gap in the list of active paths
+    }
     uint32_t availableWindow = AvailableWindow (sendingPathId);
     uint32_t sendSize = m_txBuffer->AppSize () * sendP[sendingPathId];
     uint32_t sendNumber = sendSize/GetSegSize();
@@ -3118,6 +3134,25 @@ QuicSocketBase::UpdateSsThresh1 (uint32_t oldValue, uint32_t newValue)
 {
   m_ssThTrace1 (oldValue, newValue);
 }
+
+void
+QuicSocketBase::TracePathCwnd (uint8_t pathId, uint32_t oldValue, uint32_t newValue)
+{
+  m_pathCwndTrace (pathId, oldValue, newValue);
+}
+
+void
+QuicSocketBase::TracePathSsThresh (uint8_t pathId, uint32_t oldValue, uint32_t newValue)
+{
+  m_pathSsThTrace (pathId, oldValue, newValue);
+}
+
+void
+QuicSocketBase::TracePathRtt (uint8_t pathId, Time oldValue, Time newValue)
+{
+  m_pathRttTrace (pathId, oldValue, newValue);
+}
+
 void
 QuicSocketBase::UpdateCongState (TcpSocketState::TcpCongState_t oldValue,
                                  TcpSocketState::TcpCongState_t newValue)
@@ -3231,6 +3266,33 @@ QuicSocketBase::SubflowInsert(Ptr<MpQuicSubFlow> sflow)
 {
   NS_LOG_FUNCTION (this);
   m_subflows.insert(m_subflows.end(), sflow);
+  ConnectPathTraces (sflow);
+}
+
+void
+QuicSocketBase::ConnectPathTraces (Ptr<MpQuicSubFlow> sflow)
+{
+  Ptr<QuicSocketBase> self (this);
+  const uint8_t pathId = sflow->m_flowId;
+  bool ok = sflow->m_tcb->TraceConnectWithoutContext ("CongestionWindow",
+                                                      MakeCallback (&QuicSocketBase::TracePathCwnd, self).Bind (pathId));
+  ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold",
+                                                       MakeCallback (&QuicSocketBase::TracePathSsThresh, self).Bind (pathId));
+  ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TracePathRtt, self).Bind (pathId));
+  // sources without a path id: path 0 and path 1 only
+  if (pathId == 0)
+    {
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd, self));
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh, self));
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT0, self));
+    }
+  else if (pathId == 1)
+    {
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("CongestionWindow", MakeCallback (&QuicSocketBase::UpdateCwnd1, self));
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("SlowStartThreshold", MakeCallback (&QuicSocketBase::UpdateSsThresh1, self));
+      ok = ok && sflow->m_tcb->TraceConnectWithoutContext ("RTT", MakeCallback (&QuicSocketBase::TraceRTT1, self));
+    }
+  NS_ASSERT_MSG (ok, "Failed connection to the traces of path " << (int) pathId);
 }
 
 void

@@ -2954,3 +2954,22 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | 위치 | `<out>/thr_<실행>.png` | `<out>/timeseries/<지표>/`, `<out>/kpi/<지표>/` |
 
 - KPI 위의 `3/5`는 값이 있는 seed 수다. 완료하지 못한 실행은 완료 시간이 없다. 값이 하나도 없는 조합(H2·H3의 완료 시간 등)은 그리지 않는다.
+
+## 버그 7·9번 수정: 경로 번호 (이슈 #51, 브랜치 fix/51-path-id)
+
+`src/quic`의 첫 버그 수정이다. 지금의 2경로 실험 결과는 바뀌지 않는다.
+
+| 파일(`src/quic/`) | before | after |
+|---|---|---|
+| `model/mp-quic-scheduler.{cc,h}` | 결과와 소켓 조회에 활성 경로 목록의 순번 사용 | `PathId (i)`로 실제 경로 번호 사용. 호출 사이에 남는 상태(EAT의 SRTT, ID 7의 배정 수, Peekaboo 보상)도 경로 번호로 저장 |
+| `model/quic-socket-base.cc` `SendPendingData` | 순번 = 경로 번호로 가정 | 경로 번호로 받고, 비활성 경로의 빈 자리는 건너뜀 |
+| 같은 파일, 전체 창 합산 | `uint32_t win;`(초기화 없음), 순번으로 조회 | `win = 0`, 경로 번호로 조회 |
+| `model/quic-socket-base.{cc,h}` Trace | 경로 0 외 모두 `CongestionWindow1` 등에 연결, 서버 쪽 추가 경로는 연결 없음 | `...1`은 경로 1만. 서버 쪽도 연결. 경로 번호를 함께 넘기는 `PathCongestionWindow`, `PathSlowStartThreshold`, `PathRtt` 추가 |
+| `model/mp-quic-path-manager.cc` | 여기서 Trace 연결 | 삭제(소켓의 `SubflowInsert`에서 한 번에 연결) |
+| `test/mp-quic-path-id-test.cc`, `wscript` | 없음 | 경로 0이 비활성일 때의 스케줄러 8종, 3경로 Trace 시험 |
+
+검증
+- 새 시험: 수정 전 코드에서는 중단(exit 134), 수정 후 9개 통과.
+- 전후 비교: 시나리오 4종 × 프로파일 2개 × 스케줄러 8종(seed 1, 6초)과 four-path 2건, 합계 66조건. 62조건은 `summary.csv`의 실행 소요 시간 말고는 모든 출력 파일이 같다(`summary.csv`의 열은 7조건만 직접 대조).
+- 나머지 4조건(drone `ho_mbb_emul` RR, MinRTT, Peekaboo, MinRTT-multi)은 12번 버그(#41) 때문에 수정 전 코드도 결과가 흔들린다. 새로 할당한 메모리를 0으로 고정하면(`MALLOC_PERTURB_=255`) 이 시나리오의 스케줄러 8종 모두 전후가 같다(각 4회).
+- `quic-header`, `quic-tx-buffer` 시험은 실패하지만 수정 전에도 실패한다.

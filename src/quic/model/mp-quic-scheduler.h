@@ -56,7 +56,7 @@ public:
   MpQuicScheduler (void);
   virtual ~MpQuicScheduler (void);
 
-  std::vector<double> GetNextPathIdToUse();
+  std::vector<double> GetNextPathIdToUse();      //!< share of the backlog per path, index = path id
   void SetSocket(Ptr<QuicSocketBase> sock);
     
   void UpdateReward (uint32_t oldValue, uint32_t newValue);
@@ -75,10 +75,10 @@ public:
 
 private:
   Ptr<QuicSocketBase> m_socket;
-  uint8_t m_lastUsedPathId;
+  uint8_t m_lastUsedPathId;           //!< position in m_subflows, not a path id
   
   
-  std::vector <Ptr<MpQuicSubFlow>> m_subflows;
+  std::vector <Ptr<MpQuicSubFlow>> m_subflows;   //!< active paths only
   SchedulerType_t m_schedulerType;
 
 
@@ -91,13 +91,14 @@ private:
   std::vector<double> Eat();
   std::vector<double> MinRttMulti();
   std::vector<double> FixedRatio();
+  uint8_t PathId (uint8_t i) const;   //!< path id of position i in m_subflows
   double PathSrtt (uint8_t i);        //!< scheduler-side smoothed RTT [s] of active path i (0 = no sample yet)
 
-  std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt per path, kept by the scheduler
+  std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt, index = path id
   std::vector <double> m_schedLastSample;
 
   std::string m_ratioText;                  //!< TargetRatio as given
-  std::vector <double> m_ratioTarget;       //!< target share per path, sum 1
+  std::vector <double> m_ratioTarget;       //!< target share, index = path id, sum 1
   std::vector <uint64_t> m_ratioAssigned;   //!< since the start of the connection (log)
   std::vector <uint64_t> m_ratioBase;       //!< m_ratioAssigned when TargetRatio was last set
 

@@ -525,6 +525,17 @@ public:
   void UpdateSsThresh1 (uint32_t oldValue, uint32_t newValue);
 
   /**
+   * \brief Callback functions to hook to the per-path trace sources (PathCongestionWindow,
+   * PathSlowStartThreshold, PathRtt)
+   * \param pathId id of the path
+   * \param oldValue old value
+   * \param newValue new value
+   */
+  void TracePathCwnd (uint8_t pathId, uint32_t oldValue, uint32_t newValue);
+  void TracePathSsThresh (uint8_t pathId, uint32_t oldValue, uint32_t newValue);
+  void TracePathRtt (uint8_t pathId, Time oldValue, Time newValue);
+
+  /**
    * \brief Callback function to hook to QuicSocketState congestion state
    *
    * \param oldValue old congestion state value
@@ -677,6 +688,8 @@ public:
   void SendPathResponse (uint8_t pathId);
 
   void SubflowInsert(Ptr<MpQuicSubFlow> sflow);
+  typedef void (*PathUint32TracedCallback)(uint8_t pathId, uint32_t oldValue, uint32_t newValue);
+  typedef void (*PathTimeTracedCallback)(uint8_t pathId, Time oldValue, Time newValue);
   void AddPath(Address address, Address from, uint8_t pathId);
 
   // For scheduler use
@@ -686,6 +699,8 @@ public:
 
 
 protected:
+  void ConnectPathTraces (Ptr<MpQuicSubFlow> sflow);   //!< state of the path -> trace sources of the socket
+
   // Implementation of QuicSocket virtuals
   virtual bool SetAllowBroadcast (bool allowBroadcast);
   virtual bool GetAllowBroadcast (void) const;
@@ -904,6 +919,10 @@ protected:
   */
   TracedCallback<uint32_t, uint32_t> m_ssThTrace;
    TracedCallback<uint32_t, uint32_t> m_ssThTrace1;
+
+  TracedCallback<uint8_t, uint32_t, uint32_t> m_pathCwndTrace;   //!< path id, old, new
+  TracedCallback<uint8_t, uint32_t, uint32_t> m_pathSsThTrace;   //!< path id, old, new
+  TracedCallback<uint8_t, Time, Time> m_pathRttTrace;            //!< path id, old, new
 
   /**
   * \brief Callback pointer for congestion state trace chaining
