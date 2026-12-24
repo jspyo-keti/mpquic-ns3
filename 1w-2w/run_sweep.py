@@ -61,7 +61,7 @@ SCHEDULERS = {
 SCHED_ORDER = list(SCHEDULERS)
 
 PROGRAM_ARGS = ["Rate0a", "Rate0b", "Delay0a", "Delay0b", "Rate1a", "Rate1b", "Delay1a", "Delay1b",
-                "LossRate", "LossUnit", "Size", "BLambda", "BVar", "CcType", "CwndTrace"]
+                "LossRate", "LossUnit", "Size", "BLambda", "BVar", "CcType", "CwndTrace", "SimEnd"]
 
 COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "complete",
            "ct_abs_s", "completion_s", "goodput_mbps",

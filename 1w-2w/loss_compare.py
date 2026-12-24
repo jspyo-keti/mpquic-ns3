@@ -40,18 +40,17 @@ LOSS = {"before": {"dominating": "8e-6 per byte (1.2% per packet)", "competing":
                    "degrade": "8e-6 per byte (1.2% per packet)"},
         "after": {"dominating": "0.08% per packet", "competing": "0.01% per packet", "degrade": "0.08% per packet"}}
 W = 0.25
-SIZE = 5242800
 C0, C1 = "tab:green", "tab:red"
 VALUES = ["cwnd0_kb", "cwnd1_kb", "p0_mbps", "p1_mbps", "hol_kb"]
 
 
-def hol_buffer(stdout, edges):
+def hol_buffer(stdout, edges, size):
     """time average of the receiver's reorder buffer per window, time of the last useful frame"""
     f = pd.read_csv(stdout, sep="\t", header=None, usecols=[0, 1, 2, 4], names=["t", "st", "recv", "buf"],
                     on_bad_lines="skip").dropna()
     f = f[f.st == f.groupby("st").recv.max().idxmax()]              # the data stream
     t, buf = f.t.to_numpy(float), f.buf.to_numpy(float)
-    done = np.nonzero(f.recv.to_numpy(float) >= SIZE - 1500)[0]
+    done = np.nonzero(f.recv.to_numpy(float) >= size - 1500)[0]
     end = t[done[0]] if len(done) else t[-1]
     out = []
     for a, b in zip(edges[:-1], edges[1:]):
@@ -81,7 +80,7 @@ def cwnd_at(f, t):
 def load_run(job):
     loss, row = job
     d = Path(row["dir"])
-    hol, end = hol_buffer(d / "stdout.txt", np.arange(0, 31, W))
+    hol, end = hol_buffer(d / "stdout.txt", np.arange(0, 301, W), row["size"])
     edges = np.arange(len(hol) + 1) * W
     t = edges[1:]
     p0, p1 = path_rates(next(d.glob("scheduler*-rx.txt")), edges)

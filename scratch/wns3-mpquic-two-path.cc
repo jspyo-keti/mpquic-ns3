@@ -95,6 +95,7 @@ main (int argc, char *argv[])
     string lossrate = "0.0000";
     string lossunit = "byte";
     bool cwndTrace = false;
+    int simulationEndTime = 30;
 
     double rate0a = 5.0;
     double rate1a = 10.0;
@@ -134,6 +135,7 @@ main (int argc, char *argv[])
     cmd.AddValue ("Select", "e.g. 0.0001", mselect);
     cmd.AddValue ("CcType", "in use congestion control type (0 - QuicNewReno, 1 - OLIA)", ccType);
     cmd.AddValue ("CwndTrace", "write scheduler<N>-cwnd-change-{0,1}.txt", cwndTrace);
+    cmd.AddValue ("SimEnd", "end of the simulation in seconds", simulationEndTime);
     cmd.Parse (argc, argv);
     NS_ABORT_MSG_IF (lossunit != "byte" && lossunit != "packet", "LossUnit must be byte or packet");
 
@@ -193,7 +195,6 @@ main (int argc, char *argv[])
     delayVal1->SetAttribute ("Max", DoubleValue (delay1b));
 
 
-    int simulationEndTime = 30;
     int start_time = 1;
 
     uint32_t maxBytes = stoi(myRandomNo);
