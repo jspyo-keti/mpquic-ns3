@@ -154,6 +154,9 @@ private:
       }
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 8), 60000, 1e-3, "at most 60 s");
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 1000), 60000, 1e-3, "no overflow");
+    socket->m_tcb->m_pathFailed = true;                     // another path carries the data (#75)
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 8), 300, 1e-3, "probes of a failed path are not spread out");
+    socket->m_tcb->m_pathFailed = false;
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->m_tcb->m_kTimeReorderingFraction, 1.125, 1e-9, "9/8");
     Simulator::Destroy ();
   }
@@ -238,9 +241,22 @@ private:
     NS_TEST_ASSERT_MSG_EQ (buf->SentListIsEmpty (), true, "only the probe is left");
     NS_TEST_ASSERT_MSG_EQ (buf->HasUnacked (0), true, "the probe keeps the timer of path 0 on");
 
-    // path 0 answers again
-    NS_TEST_ASSERT_MSG_EQ (buf->OnAckUpdate (CreateObject<QuicSocketState> (), 4, std::vector<uint32_t> (), std::vector<uint32_t> (), 0).size (),
-                           1, "the ACK of the probe is new");
+    // more probes, now that the queue is empty: the older ones stay known, their ACK may still come (#75)
+    for (uint32_t n = 5; n <= 9; n++)
+      {
+        NS_TEST_ASSERT_MSG_EQ (buf->RequeueProbeCopy (0), true, "the last probe is sent again");
+        buf->DropProbes (0, 3);
+        buf->NextSequence (frame[0], SequenceNumber32 (n), 0);
+        buf->KeepAsProbe (SequenceNumber32 (n), 0, false);
+        NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), 0, "nothing but the probe is sent");
+      }
+    NS_TEST_ASSERT_MSG_EQ (buf->BytesInFlight (0), 4 * frame[0], "the last four probes are kept");
+
+    // path 0 answers again, with the ACK of a probe that is not the last one
+    std::vector<Ptr<QuicSocketTxItem> > acked =
+      buf->OnAckUpdate (CreateObject<QuicSocketState> (), 6, std::vector<uint32_t> (), std::vector<uint32_t> (), 0);
+    NS_TEST_ASSERT_MSG_EQ (acked.size (), 1, "the ACK of the probe is new");
+    NS_TEST_ASSERT_MSG_EQ (acked[0]->m_packetNumber, SequenceNumber32 (6), "it gives an RTT sample");
     buf->DropProbes (0);
     NS_TEST_ASSERT_MSG_EQ (buf->HasUnacked (0), false, "nothing left on path 0");
     NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), 0, "nothing is sent again");

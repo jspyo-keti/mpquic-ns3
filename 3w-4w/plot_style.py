@@ -7,7 +7,7 @@ from matplotlib import font_manager
 C = {"path": {0: "tab:blue", 1: "tab:red"}, "ok": "#5aa469", "stall": "#c0392b", "degraded": "#f5c26b"}
 
 _PROFILE = {"wifi5g": "Wi-Fi/5G", "drone": "드론"}
-_EVENT = {"none": "정상", "ho_fade": "H1 점진 열화", "ho_blackout": "H2 급단절", "ho_mbb_emul": "H3 MBB 흉내",
+_EVENT = {"none": "정상", "ho_fade": "H1 점진 열화", "ho_blackout": "H2 급단절", "ho_mbb": "H3 MBB", "ho_mbb_emul": "H3 MBB 흉내",
           "ho_long": "H4 긴 전송"}
 SCENARIO_KO = {"%s_%s%s" % (p, r, e): "%s %s%s" % (pk, ek, " (고정 비율)" if r else "")
                for p, pk in _PROFILE.items() for e, ek in _EVENT.items() for r in ("", "r_")}

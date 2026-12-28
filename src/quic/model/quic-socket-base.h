@@ -695,6 +695,27 @@ public:
   typedef void (*PathTimeTracedCallback)(uint8_t pathId, Time oldValue, Time newValue);
   void AddPath(Address address, Address from, uint8_t pathId);
 
+  /**
+   * \brief Open a path to an address that the peer has offered with ADD_ADDRESS (client, OpenPathsAtStart=false)
+   *
+   * Sends a PATH_CHALLENGE on the path, again if there is no answer. The path is used as soon as it is validated.
+   *
+   * \param pathId the path
+   */
+  void OpenPath (uint8_t pathId);
+
+  /**
+   * \brief Close a path for good (draft-ietf-quic-multipath-21, section 3.4)
+   *
+   * Nothing is sent on the path any more, its unacknowledged data goes to the other paths and the peer gets a
+   * PATH_ABANDON on one of them. The state is Closeing until the PATH_ABANDON of the peer arrives, then Closed.
+   * The last active path cannot be closed.
+   *
+   * \param pathId the path
+   * \param errorCode the reason, 0 = no error
+   */
+  void AbandonPath (uint8_t pathId, uint16_t errorCode = 0);
+
   // For scheduler use
   std::vector<Ptr<MpQuicSubFlow>> GetActiveSubflows();
   uint32_t GetBytesInBuffer();
@@ -739,6 +760,27 @@ protected:
    * \return true if there is another active path that has not failed
    */
   bool HasOtherPath (uint8_t pathId) const;
+
+  /**
+   * \brief The path for frames that belong to no path: MAX_DATA, PATH_ABANDON, CONNECTION_CLOSE
+   *
+   * \return the first active path that has not failed, or the first active one if all have
+   */
+  uint8_t ControlPath () const;
+
+  /**
+   * \brief Send what is waiting on the paths that work after a path was lost, with their timers on
+   */
+  void SendOnOtherPaths (uint8_t pathId);
+
+  /**
+   * \brief Repeat the PATH_CHALLENGE of a path opened with OpenPath until it is validated
+   *
+   * \param pathId the path
+   * \param tries how often it may still be repeated
+   */
+  void CheckPathValidation (uint8_t pathId, uint32_t tries);
+  void RepeatPathChallenge (uint8_t pathId, uint32_t tries);
 
   /**
    * \brief RTO of a path while another path works: move its data there and probe the path with a copy
@@ -976,6 +1018,8 @@ protected:
   
   bool m_enableMultipath;
   bool m_pathFailover {true};        //!< Send the data of a path that does not answer on another path
+  bool m_openPathsAtStart {true};    //!< Open every path as soon as the peer offers its address
+  std::map<uint8_t, QuicSubheader> m_offeredPaths;  //!< ADD_ADDRESS frames of paths that OpenPath may open
   CcType_t m_ccType;
   Ptr<MpQuicPathManager> m_pathManager;
   Ptr<MpQuicScheduler> m_scheduler;
@@ -990,6 +1034,7 @@ protected:
   void OnReceivedAddAddressFrame (QuicSubheader &sub);
   void OnReceivedPathChallengeFrame (QuicSubheader &sub);
   void OnReceivedPathResponseFrame (QuicSubheader &sub);
+  void OnReceivedPathAbandonFrame (QuicSubheader &sub);
   
   double GetOliaAlpha(uint8_t pathId);
   double GetOliaSumRate (uint8_t pathId);           //!< Sum of the rates of the paths in the OLIA coupling

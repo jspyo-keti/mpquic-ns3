@@ -69,7 +69,7 @@ cd /workspace/mpquic/3w-4w
 python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --jobs 1 --out /tmp/one-sweep
 ```
 
-- 시나리오: `none`, `ho_fade`, `ho_blackout`, `ho_mbb_emul`, `ho_long`. 프로파일: `wifi5g`, `drone`. 그 밖의 인자는 `CHANGES.md` Task 1·3·4.
+- 시나리오: `none`, `ho_fade`, `ho_blackout`, `ho_mbb`(2초에 P1을 열고 5초에 P0를 `PATH_ABANDON`으로 닫음), `ho_mbb_emul`(링크 값만 바꾼 이전 방식), `ho_long`. 프로파일: `wifi5g`, `drone`. 그 밖의 인자는 `CHANGES.md` Task 1·3·4.
 - 기본값(`maxSimTime` 60)으로 1회에 20~90초 걸린다(아래 표). 짧게 확인할 때는 `--dataSize=2000000 --maxSimTime=10`(3초 안팎).
 - `python3 run_sweep.py --list`로 시나리오·그룹·스케줄러 목록, `--dry-run`으로 실행할 명령만 볼 수 있다.
 

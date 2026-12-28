@@ -1,5 +1,9 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 #include "scenarios.h"
+#include "visual.h"
+// mpquic-bulk-send-application.h reuses bulk-send's include guard
+#undef BULK_SEND_APPLICATION_H
+#include "ns3/mpquic-bulk-send-application.h"
 
 std::vector<LinkState> g_normal;   // initial (normal) state of every path
 double g_maxSimTime = 60.0;
@@ -81,6 +85,14 @@ ScheduleScenario (const std::string &scenario, const std::string &profile, doubl
       ev.push_back ({hoStart + hoDur, 0, p0Fade, "mbb_p0_degrade"});
       ev.push_back ({hoStart + hoDur + 1, 0, WithCut (p0Fade, true), "mbb_p0_cut"});
     }
+  else if (scenario == "ho_mbb")
+    {
+      // The links of P1 are normal all the time; SchedulePathEvents opens and closes the QUIC paths
+      LinkState p0Fade = FadeStage (profile, 3);
+      ev.push_back ({hoStart, 1, p1, "mbb_p1_open"});
+      ev.push_back ({hoStart + hoDur, 0, p0Fade, "mbb_p0_degrade"});
+      ev.push_back ({hoStart + hoDur + 1, 0, p0Fade, "mbb_p0_abandon"});
+    }
   else if (scenario == "ho_long")
     {
       LinkState p0Out = FadeStage (profile, 2);
@@ -95,7 +107,7 @@ ScheduleScenario (const std::string &scenario, const std::string &profile, doubl
   else
     {
       NS_FATAL_ERROR ("Unknown --scenario '" << scenario
-                      << "' (expected none | ho_fade | ho_blackout | ho_mbb_emul | ho_long)");
+                      << "' (expected none | ho_fade | ho_blackout | ho_mbb | ho_mbb_emul | ho_long)");
     }
 
   std::ostringstream dropped;
@@ -112,5 +124,44 @@ ScheduleScenario (const std::string &scenario, const std::string &profile, doubl
     {
       std::cerr << "warning: events at or after maxSimTime " << g_maxSimTime
                 << " s are not applied:" << dropped.str () << std::endl;
+    }
+}
+
+static void
+ChangePath (Ptr<Application> app, uint8_t k, bool open)
+{
+  Ptr<MpquicBulkSendApplication> a = DynamicCast<MpquicBulkSendApplication> (app);
+  Ptr<QuicSocketBase> sock = a ? DynamicCast<QuicSocketBase> (a->GetSocket ()) : 0;
+  if (!sock)
+    {
+      NS_FATAL_ERROR ("ho_mbb: no client QUIC socket");
+    }
+  if (open)
+    {
+      sock->OpenPath (k);
+    }
+  else
+    {
+      sock->AbandonPath (k);
+    }
+  VisualPathOpen (k, open);
+}
+
+void
+SchedulePathEvents (const std::string &scenario, double hoStart, double hoDur, Ptr<Application> sourceApp)
+{
+  if (scenario != "ho_mbb")
+    {
+      return;
+    }
+  VisualPathOpen (1, false);
+  // after the link events of the same time (ScheduleScenario is called first)
+  if (hoStart < g_maxSimTime)
+    {
+      Simulator::Schedule (Seconds (g_commStart + hoStart), &ChangePath, sourceApp, 1, true);
+    }
+  if (hoStart + hoDur + 1 < g_maxSimTime)
+    {
+      Simulator::Schedule (Seconds (g_commStart + hoStart + hoDur + 1), &ChangePath, sourceApp, 0, false);
     }
 }

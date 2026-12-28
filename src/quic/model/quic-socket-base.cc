@@ -235,6 +235,11 @@ QuicSocketBase::GetTypeId (void)
                    BooleanValue (true),
                    MakeBooleanAccessor (&QuicSocketBase::m_pathFailover),
                    MakeBooleanChecker ())
+    .AddAttribute ("OpenPathsAtStart",
+                   "Open every path as soon as the peer offers its address (ADD_ADDRESS); false = wait for OpenPath",
+                   BooleanValue (true),
+                   MakeBooleanAccessor (&QuicSocketBase::m_openPathsAtStart),
+                   MakeBooleanChecker ())
     .AddAttribute ("EnableMultipath",
                    "When true, multipath is supported",
                    BooleanValue (false),
@@ -623,6 +628,7 @@ QuicSocketBase::QuicSocketBase (const QuicSocketBase& sock)   // Copy constructo
     m_rxTrace (sock.m_rxTrace),
     m_enableMultipath(sock.m_enableMultipath),
     m_pathFailover(sock.m_pathFailover),
+    m_openPathsAtStart(sock.m_openPathsAtStart),
     m_ccType (sock.m_ccType),
     m_pathManager(sock.m_pathManager),
     m_scheduler (sock.m_scheduler),
@@ -1026,7 +1032,8 @@ QuicSocketBase::SendPendingData (bool withAck)
   while (m_txBuffer->GetNumFrameStream0InBuffer () > 0)
   {
     // check pacing timer
-    if (m_subflows[0]->m_tcb->m_pacing)
+    const uint8_t control = ControlPath ();
+    if (m_subflows[control]->m_tcb->m_pacing)
     {
       NS_LOG_DEBUG ("Pacing is enabled");
       if (m_pacingTimer.IsRunning ())
@@ -1037,9 +1044,9 @@ QuicSocketBase::SendPendingData (bool withAck)
       NS_LOG_DEBUG ("Pacing Timer is not running");
     }
 
-    uint32_t win = AvailableWindow (0); //just use first subflow to deal with stream 0
-    uint32_t connWin = ConnectionWindow (0);
-    uint32_t bytesInFlight = BytesInFlight (0);
+    uint32_t win = AvailableWindow (control);
+    uint32_t connWin = ConnectionWindow (control);
+    uint32_t bytesInFlight = BytesInFlight (control);
     
     NS_LOG_DEBUG (
     "BEFORE stream 0 Available Window " << win
@@ -1050,14 +1057,14 @@ QuicSocketBase::SendPendingData (bool withAck)
 
 
     NS_LOG_DEBUG ("Send a frame for stream 0");
-    SequenceNumber32 next = ++m_subflows[0]->m_tcb->m_nextTxSequence;
-    NS_LOG_INFO ("on path 0 SN " << next);
+    SequenceNumber32 next = ++m_subflows[control]->m_tcb->m_nextTxSequence;
+    NS_LOG_INFO ("on path " << (int) control << " SN " << next);
 
-    SendDataPacket (next, 0, m_subflows[0]->m_queue_ack, 0);
+    SendDataPacket (next, 0, m_subflows[control]->m_queue_ack, control);
     
-    win = AvailableWindow (0);
-    connWin = ConnectionWindow (0);
-    bytesInFlight = BytesInFlight (0);
+    win = AvailableWindow (control);
+    connWin = ConnectionWindow (control);
+    bytesInFlight = BytesInFlight (control);
     NS_LOG_DEBUG (
       "AFTER stream 0 Available Window " << win
                                           << " Connection RWnd " << connWin
@@ -1314,7 +1321,7 @@ QuicSocketBase::SendDataPacket (SequenceNumber32 packetNumber, uint32_t maxSize,
 
   if (m_txBuffer->GetNumFrameStream0InBuffer () > 0)
     {
-      p = m_txBuffer->NextStream0Sequence (packetNumber);
+      p = m_txBuffer->NextStream0Sequence (packetNumber, pathId);
       NS_ABORT_MSG_IF (p == 0, "No packet for stream 0 in the buffer!");
     }
   else
@@ -1502,7 +1509,12 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
       alarmDuration = m_subflows[pathId]->m_tcb->m_smoothedRtt + 4 * m_subflows[pathId]->m_tcb->m_rttVar
                     + m_subflows[pathId]->m_tcb->m_maxAckDelay;
       alarmDuration = std::max (alarmDuration, m_subflows[pathId]->m_tcb->m_kMinRTOTimeout);
-      alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_rtoCount);
+      // A failed path is only probed, with one packet each time, while another path carries the data: no backoff,
+      // otherwise it is noticed late that the path works again.
+      if (!m_subflows[pathId]->m_tcb->m_pathFailed)
+        {
+          alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_rtoCount);
+        }
       m_subflows[pathId]->m_tcb->m_alarmType = 3;
     }
   NS_LOG_INFO ("Schedule ReTxTimeout at time " << Simulator::Now ().GetSeconds () << " to expire at time " << (Simulator::Now () + alarmDuration).GetSeconds ());
@@ -1688,29 +1700,53 @@ QuicSocketBase::FailOver (uint8_t pathId)
   // Probe the path with a copy, so that no data waits for it. With an empty queue the last probe is repeated.
   const bool repeat = m_txBuffer->AppSize () == 0;
   SequenceNumber32 next = ++tcb->m_nextTxSequence;
-  if (repeat)
+  if (repeat && !m_txBuffer->RequeueProbeCopy (pathId))
     {
       m_txBuffer->RequeueOldest (next, pathId);
     }
-  else
-    {
-      m_txBuffer->DropProbes (pathId);
-    }
+  // The RTT can be longer than the interval of the probes: without the older ones their ACK gives no RTT sample
+  m_txBuffer->DropProbes (pathId, 3);
   m_pacingTimer.Cancel ();
   SendDataPacket (next, GetSegSize (), m_connected, pathId);
   m_txBuffer->KeepAsProbe (next, pathId, !repeat);
 
+  SendOnOtherPaths (pathId);
+  SetReTxTimeout (pathId);
+}
+
+void
+QuicSocketBase::SendOnOtherPaths (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
   SendPendingData (m_connected);
 
   // SendPendingData sends full packets only: a path that was idle needs its timer for the rest
   for (uint8_t i = 0; i < m_subflows.size (); i++)
     {
-      if (i != pathId && !m_subflows[i]->m_tcb->m_pathFailed && !m_subflows[i]->m_tcb->m_lossDetectionAlarm.IsRunning ())
+      if (i != pathId && m_subflows[i]->m_subflowState == MpQuicSubFlow::Active && !m_subflows[i]->m_tcb->m_pathFailed
+          && !m_subflows[i]->m_tcb->m_lossDetectionAlarm.IsRunning ())
         {
           SetReTxTimeout (i);
         }
     }
-  SetReTxTimeout (pathId);
+}
+
+uint8_t
+QuicSocketBase::ControlPath () const
+{
+  int active = -1;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (m_subflows[i]->m_subflowState == MpQuicSubFlow::Active)
+        {
+          if (!m_subflows[i]->m_tcb->m_pathFailed)
+            {
+              return i;
+            }
+          active = active < 0 ? i : active;
+        }
+    }
+  return active < 0 ? 0 : active;
 }
 
 uint32_t
@@ -1882,7 +1918,8 @@ QuicSocketBase::SendConnectionClosePacket (uint16_t errorCode, std::string phras
   NS_LOG_FUNCTION (this);
 
   Ptr<Packet> p = Create<Packet> ();
-  SequenceNumber32 packetNumber = ++m_subflows[0]->m_tcb->m_nextTxSequence;
+  const uint8_t control = ControlPath ();
+  SequenceNumber32 packetNumber = ++m_subflows[control]->m_tcb->m_nextTxSequence;
 
   QuicSubheader qsb = QuicSubheader::CreateConnectionClose (errorCode, phrase.c_str ());
   p->AddHeader (qsb);
@@ -1895,7 +1932,7 @@ QuicSocketBase::SendConnectionClosePacket (uint16_t errorCode, std::string phras
 
   NS_LOG_DEBUG ("Send Connection Close packet with header " << head);
   
-  head.SetPathId(0);
+  head.SetPathId(control);
   // m_subflows[0]->Add(packetNumber);
   m_quicl4->SendPacket (this, p, head);
   m_txTrace (p, head, this);
@@ -2310,6 +2347,11 @@ QuicSocketBase::OnReceivedFrame (QuicSubheader &sub)
         NS_LOG_INFO ("Received REMOVE_ADDRESS frame");
         break;
 
+      case QuicSubheader::PATH_ABANDON:
+        NS_LOG_INFO ("Received PATH_ABANDON frame");
+        OnReceivedPathAbandonFrame (sub);
+        break;
+
       case QuicSubheader::MP_ACK:
         // TODO check if it matches what was sent in a PATH_CHALLENGE
         // otherwise abort with a UNSOLICITED_PATH_RESPONSE error
@@ -2403,6 +2445,11 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
 
  
   uint8_t pathId = sub.GetPathId();
+  if (m_subflows[pathId]->m_subflowState >= MpQuicSubFlow::Closeing)
+    {
+      NS_LOG_INFO ("ACK of path " << (int) pathId << ", which is closed: its data is already on another path");
+      return;
+    }
 
    // Generate RateSample
   struct RateSample * rs = m_txBuffer->GetRateSample ();
@@ -3000,7 +3047,7 @@ QuicSocketBase::ReceivedData (Ptr<Packet> p, const QuicHeader& quicHeader,
 
   // trigger the process for ACK handling if the received packet was not ACK only
   NS_LOG_DEBUG ("onlyAckFrames " << onlyAckFrames << " unsupportedVersion " << unsupportedVersion);
-  if (onlyAckFrames == 1 && !unsupportedVersion)
+  if (onlyAckFrames == 1 && !unsupportedVersion && m_subflows[pathId]->m_subflowState < MpQuicSubFlow::Closeing)
     {
       m_lastReceived = Simulator::Now ();
       NS_LOG_DEBUG ("Call MaybeQueueAck");
@@ -3093,29 +3140,30 @@ QuicSocketBase::AbortConnection (uint16_t transportErrorCode,
     }
   frame->AddHeader (quicSubheader);
 
+  const uint8_t control = ControlPath ();
   QuicHeader quicHeader;
   switch (m_socketState)
     {
       case CONNECTING_CLT:
         quicHeader = QuicHeader::CreateInitial (m_connectionId, m_vers,
-                                                m_subflows[0]->m_tcb->m_nextTxSequence++);
+                                                m_subflows[control]->m_tcb->m_nextTxSequence++);
         break;
       case CONNECTING_SVR:
         quicHeader = QuicHeader::CreateHandshake (m_connectionId, m_vers,
-                                                  m_subflows[0]->m_tcb->m_nextTxSequence++);
+                                                  m_subflows[control]->m_tcb->m_nextTxSequence++);
         break;
       case OPEN:
         quicHeader =
           !m_connected ?
           QuicHeader::CreateHandshake (m_connectionId, m_vers,
-                                       m_subflows[0]->m_tcb->m_nextTxSequence++) :
+                                       m_subflows[control]->m_tcb->m_nextTxSequence++) :
           QuicHeader::CreateShort (m_connectionId,
-                                   m_subflows[0]->m_tcb->m_nextTxSequence++,
+                                   m_subflows[control]->m_tcb->m_nextTxSequence++,
                                    !m_omit_connection_id, m_keyPhase);
         break;
       case CLOSING:
         quicHeader = QuicHeader::CreateShort (m_connectionId,
-                                              m_subflows[0]->m_tcb->m_nextTxSequence++,
+                                              m_subflows[control]->m_tcb->m_nextTxSequence++,
                                               !m_omit_connection_id,
                                               m_keyPhase);
         break;
@@ -3128,7 +3176,7 @@ QuicSocketBase::AbortConnection (uint16_t transportErrorCode,
   packet->AddAtEnd (frame);
   uint32_t sz = packet->GetSize ();
 
-  quicHeader.SetPathId(0);
+  quicHeader.SetPathId(control);
   // m_subflows[0]->Add(m_subflows[0]->m_tcb->m_nextTxSequence);
 
   m_quicl4->SendPacket (this, packet, quicHeader);
@@ -3470,6 +3518,12 @@ QuicSocketBase::OnReceivedAddAddressFrame (QuicSubheader &sub)
 {
   NS_LOG_FUNCTION (this);
   uint8_t pathId = sub.GetPathId();
+  if (!m_openPathsAtStart && pathId >= m_subflows.size ())
+    {
+      NS_LOG_INFO ("Path " << (int) pathId << " can be opened with OpenPath");
+      m_offeredPaths[pathId] = sub;
+      return;
+    }
 
   InetSocketAddress transport = InetSocketAddress::ConvertFrom (sub.GetAddress());
   Ipv4Address ipv4 = transport.GetIpv4 ();
@@ -3505,6 +3559,10 @@ void
 QuicSocketBase::OnReceivedPathChallengeFrame (QuicSubheader &sub)
 {
   NS_LOG_FUNCTION (this);
+  if (m_subflows[m_currentPathId]->m_subflowState >= MpQuicSubFlow::Closeing)
+    {
+      return;
+    }
   m_subflows[m_currentPathId]->m_peerAddr = m_currentFromAddress;
   m_subflows[m_currentPathId]->m_subflowState = MpQuicSubFlow::Active;
   m_quicl4->ReDoUdpConnect(m_currentPathId, m_currentFromAddress);
@@ -3534,6 +3592,10 @@ void
 QuicSocketBase::OnReceivedPathResponseFrame (QuicSubheader &sub)
 {
   NS_LOG_FUNCTION (this);
+  if (m_subflows[m_currentPathId]->m_subflowState >= MpQuicSubFlow::Closeing)
+    {
+      return;
+    }
   m_subflows[m_currentPathId]->m_subflowState = MpQuicSubFlow::Active;
   m_txBuffer->AddSentList(m_currentPathId);
 }
@@ -3551,6 +3613,114 @@ QuicSocketBase::GetActiveSubflows()
     }
   }
   return sflows;
+}
+
+void
+QuicSocketBase::OpenPath (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  auto offer = m_offeredPaths.find (pathId);
+  if (m_socketState != OPEN || offer == m_offeredPaths.end () || pathId != m_subflows.size ())
+    {
+      NS_LOG_WARN ("Path " << (int) pathId << " cannot be opened: no connection or no address of the peer");
+      return;
+    }
+  NS_LOG_INFO ("Open path " << (int) pathId);
+  QuicSubheader sub = offer->second;
+  m_offeredPaths.erase (offer);
+  m_openPathsAtStart = true;            // take the path that OnReceivedAddAddressFrame set aside
+  OnReceivedAddAddressFrame (sub);
+  m_openPathsAtStart = false;
+  CheckPathValidation (pathId, 5);
+}
+
+void
+QuicSocketBase::CheckPathValidation (uint8_t pathId, uint32_t tries)
+{
+  // The PATH_CHALLENGE or its answer can get lost, and no timer covers them
+  const Time interval = 2 * m_subflows[pathId]->m_tcb->m_kDefaultInitialRtt;
+  Simulator::Schedule (interval, &QuicSocketBase::RepeatPathChallenge, this, pathId, tries);
+}
+
+void
+QuicSocketBase::RepeatPathChallenge (uint8_t pathId, uint32_t tries)
+{
+  if (m_socketState != OPEN || m_subflows[pathId]->m_subflowState != MpQuicSubFlow::Validating)
+    {
+      return;
+    }
+  if (tries == 0)
+    {
+      NS_LOG_WARN ("Path " << (int) pathId << " is not validated: no answer to PATH_CHALLENGE");
+      return;
+    }
+  SendPathChallenge (pathId);
+  CheckPathValidation (pathId, tries - 1);
+}
+
+void
+QuicSocketBase::AbandonPath (uint8_t pathId, uint16_t errorCode)
+{
+  NS_LOG_FUNCTION (this << (int) pathId << errorCode);
+  if (m_socketState != OPEN || pathId >= m_subflows.size ()
+      || m_subflows[pathId]->m_subflowState >= MpQuicSubFlow::Closeing)
+    {
+      return;
+    }
+  bool other = false;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      other = other || (i != pathId && m_subflows[i]->m_subflowState == MpQuicSubFlow::Active);
+    }
+  if (!other)
+    {
+      NS_LOG_WARN ("Path " << (int) pathId << " is the only active path, it stays open");
+      return;
+    }
+
+  NS_LOG_INFO ("Close path " << (int) pathId);
+  Ptr<MpQuicSubFlow> path = m_subflows[pathId];
+  path->m_subflowState = MpQuicSubFlow::Closeing;
+  path->m_tcb->m_lossDetectionAlarm.Cancel ();
+  path->m_tcb->m_pathFailed = false;
+  path->m_delAckEvent.Cancel ();
+  path->m_sendAckEvent.Cancel ();
+  path->m_queue_ack = false;
+
+  // the unacknowledged data goes back into the queue, without a loss for the congestion control
+  if (m_txBuffer->HasUnacked (pathId))
+    {
+      m_txBuffer->DropProbes (pathId);
+      m_txBuffer->ResetSentList (pathId, 0);
+      m_txBuffer->Retransmission (path->m_tcb->m_nextTxSequence, pathId);
+    }
+
+  Ptr<Packet> frame = Create<Packet> ();
+  frame->AddHeader (QuicSubheader::CreatePathAbandon (pathId, errorCode));
+  AppendingTx (frame);                  // retransmitted if it gets lost, as MAX_DATA
+  Simulator::Schedule (TimeStep (1), &QuicSocketBase::SendOnOtherPaths, this, pathId);
+}
+
+void
+QuicSocketBase::OnReceivedPathAbandonFrame (QuicSubheader &sub)
+{
+  const uint8_t pathId = sub.GetPathId ();
+  NS_LOG_FUNCTION (this << (int) pathId);
+  if (pathId >= m_subflows.size ())
+    {
+      return;
+    }
+  AbandonPath (pathId, 0);              // answers with a PATH_ABANDON, unless this side has sent one
+  if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Closeing)
+    {
+      NS_LOG_INFO ("Path " << (int) pathId << " is closed on both sides");
+      m_subflows[pathId]->m_subflowState = MpQuicSubFlow::Closed;
+    }
+  else if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Active && m_socketState == OPEN)
+    {
+      // the only path of the connection
+      ScheduleCloseAndSendConnectionClosePacket ();
+    }
 }
 
 double
@@ -3612,7 +3782,8 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
 bool
 QuicSocketBase::InOliaCoupling (uint8_t i, uint8_t pathId) const
 {
-  return i == pathId || (m_subflows[i]->m_tcb->m_rtoCount == 0 && !m_subflows[i]->m_tcb->m_pathFailed);
+  return i == pathId || (m_subflows[i]->m_tcb->m_rtoCount == 0 && !m_subflows[i]->m_tcb->m_pathFailed
+                         && m_subflows[i]->m_subflowState < MpQuicSubFlow::Closeing);
 }
 
 double

@@ -250,7 +250,7 @@ def main():
     d = load_runs(run / "runs.csv")
     entries = list(dict.fromkeys(d["scenario"]))
     meta_order = ["%s_%s" % (p, s) for p in ("wifi5g", "drone") for s in ("none", "ho_fade", "ho_blackout",
-                                                                          "ho_mbb_emul", "ho_long")]
+                                                                          "ho_mbb", "ho_mbb_emul", "ho_long")]
     entries = ordered(sorted(entries), meta_order)
     scheds = ordered(d["scheduler"], ORDER)
     seeds = sorted(d["seed"].unique())

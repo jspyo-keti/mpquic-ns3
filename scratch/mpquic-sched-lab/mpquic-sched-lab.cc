@@ -135,7 +135,7 @@ main (int argc, char *argv[])
 
   CommandLine cmd;
   cmd.AddValue ("profile", "link profile: wifi5g | drone", profile);
-  cmd.AddValue ("scenario", "scenario: none | ho_fade | ho_blackout | ho_mbb_emul | ho_long", scenario);
+  cmd.AddValue ("scenario", "scenario: none | ho_fade | ho_blackout | ho_mbb | ho_mbb_emul | ho_long", scenario);
   cmd.AddValue ("hoStart", "first event app time (s); -1 = per scenario (ho_long 5.0, others 2.0)", hoStart);
   cmd.AddValue ("hoDur", "handover duration (s); -1 = per scenario (2.0)", hoDur);
   cmd.AddValue ("dataSize", "bytes to send, 0 = unlimited, -1 = profile/scenario default", dataSize);
@@ -248,6 +248,7 @@ main (int argc, char *argv[])
   Config::SetDefault ("ns3::QuicStreamBase::StreamRcvBufSize", UintegerValue (40000000));
 
   Config::SetDefault ("ns3::QuicSocketBase::EnableMultipath", BooleanValue (true));
+  Config::SetDefault ("ns3::QuicSocketBase::OpenPathsAtStart", BooleanValue (scenario != "ho_mbb"));
   Config::SetDefault ("ns3::QuicSocketBase::CcType", IntegerValue (ccType));
   Config::SetDefault ("ns3::QuicL4Protocol::SocketType", TypeIdValue (ccTypeId));
   Config::SetDefault ("ns3::MpQuicScheduler::SchedulerType", IntegerValue (schedulerType));
@@ -343,6 +344,7 @@ main (int argc, char *argv[])
     {
       NetsimSetup (nsOrch, cli, srv, paths, sinkApps.Get (0), netsimInterval, stopTime, outPrefix);
     }
+  SchedulePathEvents (scenario, hoStart, hoDur, sourceApps.Get (0));
 
   // NetAnim (only with --anim): window in app time.
   AnimationInterface *anim = 0;

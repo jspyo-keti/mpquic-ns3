@@ -2997,3 +2997,17 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 
 - 지연이 큰 `ho_mbb_emul`에서만 나타났다(seed 1 결과 56개 중 14개). 표시만 틀렸고 시뮬레이션 결과는 맞다.
 - `20261228_w3_handover_seed1+viz`의 `netsim_pkts.json` 56개를 새로 만들었다.
+
+## H3 `ho_mbb`: 실행 중 경로 추가와 제거 (#75, 브랜치 feat/75-ho-mbb)
+
+| 파일 | before | after |
+|---|---|---|
+| `quic-socket-base.{h,cc}` | 경로는 연결 시작 때만 추가, `PATH_ABANDON`을 받으면 연결 종료 | `OpenPath`, `AbandonPath`, 속성 `OpenPathsAtStart` |
+| `quic-socket-base.cc` | `MAX_DATA`, `CONNECTION_CLOSE`는 경로 0 고정 | 살아 있는 첫 경로(`ControlPath`) |
+| `quic-socket-base.cc` | 끊긴 경로의 탐색 간격이 2배씩 늘어남 | 다른 경로가 살아 있으면 일정한 간격 |
+| `quic-socket-tx-buffer.{h,cc}` | 스트림 0은 경로 0에만 기록, 탐색 기록은 1개만 남김 | 보낸 경로에 기록, 탐색 기록은 최근 4개 |
+| `scenarios.{h,cc}`, `visual.{h,cc}`, `mpquic-sched-lab.cc` | `ho_mbb_emul`만 있음 | `ho_mbb` 추가. 열리지 않은 경로는 회색 링크 |
+| `scenarios.json`, `plot_style.py`, `plot_sweep.py` | - | `wifi5g_ho_mbb`, `drone_ho_mbb`, 그룹 `w3-mbb` |
+| `tests/test_w3_summary.py` | 없어진 `WIRE`를 씀(#73에서 놓침) | `ratio_check`의 값을 씀 |
+
+이유와 비교 결과: `docs/fix/75-ho-mbb.md`

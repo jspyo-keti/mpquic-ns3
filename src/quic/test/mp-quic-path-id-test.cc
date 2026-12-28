@@ -2,6 +2,7 @@
 /*
  * The schedulers and the traces must use path ids, not positions in the list of active paths
  * (issue #51). The two differ as soon as a path other than the last one is not active.
+ * Closing a path with PATH_ABANDON (issue #75).
  */
 
 #include <map>
@@ -9,6 +10,7 @@
 
 #include "ns3/test.h"
 #include "ns3/integer.h"
+#include "ns3/simulator.h"
 #include "ns3/string.h"
 #include "ns3/mp-quic-scheduler.h"
 #include "ns3/mp-quic-subflow.h"
@@ -42,6 +44,36 @@ public:
     InitializeScheduling ();
     m_txBuffer->Add (p);
   }
+};
+
+/// Two paths of an open connection; path 0 has two unacknowledged packets.
+class AbandonTestSocket : public PathIdTestSocket
+{
+public:
+  void Prepare (uint8_t nPaths)
+  {
+    m_socketState = OPEN;
+    m_connected = true;
+    for (uint8_t k = 0; k < nPaths; k++)
+      {
+        AddTestPath (k, MpQuicSubFlow::Active, MilliSeconds (10 + k));
+      }
+    AddData (2000);
+    m_txBuffer->NextSequence (1000, SequenceNumber32 (1), 0);
+    m_txBuffer->NextSequence (1400, SequenceNumber32 (2), 0);
+    SetReTxTimeout (0);
+  }
+
+  void ReceiveAbandon (uint8_t pathId)
+  {
+    QuicSubheader sub = QuicSubheader::CreatePathAbandon (pathId, 0);
+    OnReceivedFrame (sub);
+  }
+
+  MpQuicSubFlow::SubflowStates_t State (uint8_t pathId) { return m_subflows[pathId]->m_subflowState; }
+  Ptr<QuicSocketState> Tcb (uint8_t pathId) { return m_subflows[pathId]->m_tcb; }
+  Ptr<QuicSocketTxBuffer> Buffer () { return m_txBuffer; }
+  uint8_t Control () { return ControlPath (); }
 };
 
 } // namespace
@@ -143,6 +175,78 @@ private:
   std::map<uint8_t, Time> m_pathRtt;
 };
 
+/// #75: a closed path carries nothing, its data moves to another path and the peer is told.
+class PathAbandonTestCase : public TestCase
+{
+public:
+  PathAbandonTestCase () : TestCase ("PATH_ABANDON: closing a path on both sides")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    // the side that closes the path
+    Ptr<AbandonTestSocket> s = CreateObject<AbandonTestSocket> ();
+    s->Prepare (2);
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->AppSize (), 0, "all data is in flight on path 0");
+    s->AbandonPath (0);
+    NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closeing, "waits for the PATH_ABANDON of the peer");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (0), false, "no data left on path 0");
+    NS_TEST_ASSERT_MSG_GT (s->Buffer ()->AppSize (), 2000, "the data waits for path 1");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->GetNumFrameStream0InBuffer (), 1, "one PATH_ABANDON to send");
+    NS_TEST_ASSERT_MSG_EQ (s->Tcb (0)->m_lossDetectionAlarm.IsRunning (), false, "timer of path 0 is off");
+    NS_TEST_ASSERT_MSG_EQ (s->GetActiveSubflows ().size (), 1, "the scheduler sees one path");
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->GetActiveSubflows ()[0]->m_flowId, 1, "it is path 1");
+    s->ReceiveAbandon (0);
+    NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closed, "the peer has answered");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->GetNumFrameStream0InBuffer (), 1, "no second PATH_ABANDON");
+
+    // the peer
+    Ptr<AbandonTestSocket> r = CreateObject<AbandonTestSocket> ();
+    r->Prepare (2);
+    r->ReceiveAbandon (0);
+    NS_TEST_ASSERT_MSG_EQ (r->State (0), MpQuicSubFlow::Closed, "closed at once");
+    NS_TEST_ASSERT_MSG_EQ (r->Buffer ()->GetNumFrameStream0InBuffer (), 1, "answers with a PATH_ABANDON");
+    NS_TEST_ASSERT_MSG_EQ (r->Buffer ()->HasUnacked (0), false, "no data left on path 0 of the peer");
+
+    // the only path cannot be closed
+    Ptr<AbandonTestSocket> o = CreateObject<AbandonTestSocket> ();
+    o->Prepare (1);
+    o->AbandonPath (0);
+    NS_TEST_ASSERT_MSG_EQ (o->State (0), MpQuicSubFlow::Active, "the only path stays open");
+    Simulator::Destroy ();
+  }
+};
+
+/// #75: MAX_DATA, PATH_ABANDON and CONNECTION_CLOSE go out on a path that works.
+class ControlPathTestCase : public TestCase
+{
+public:
+  ControlPathTestCase () : TestCase ("Control frames use a path that works")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<AbandonTestSocket> s = CreateObject<AbandonTestSocket> ();
+    s->Prepare (2);
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->Control (), 0, "path 0 works");
+    s->Tcb (0)->m_pathFailed = true;
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->Control (), 1, "path 0 does not answer");
+    s->Tcb (0)->m_pathFailed = false;
+    s->AbandonPath (0);
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->Control (), 1, "path 0 is closed");
+
+    // the packet is tracked on the path that sends it
+    s->Buffer ()->NextStream0Sequence (SequenceNumber32 (1), 1);
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (1), true, "waits for its ACK on path 1");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (0), false, "not on path 0");
+    Simulator::Destroy ();
+  }
+};
+
 class MpQuicPathIdTestSuite : public TestSuite
 {
 public:
@@ -157,6 +261,8 @@ public:
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::MIN_RTT_MULTI, "MinRTT-multi"), TestCase::QUICK);
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::FIXED_RATIO, "FixedRatio"), TestCase::QUICK);
     AddTestCase (new PathIdTraceTestCase, TestCase::QUICK);
+    AddTestCase (new PathAbandonTestCase, TestCase::QUICK);
+    AddTestCase (new ControlPathTestCase, TestCase::QUICK);
   }
 };
 
