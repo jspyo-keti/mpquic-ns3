@@ -29,6 +29,7 @@
 | 15 | 데이터 패킷의 MP_ACK 동봉 | `quic-socket-base.cc` 1324, `mp-quic-subflow.h` 99 | 새로 받은 것이 있을 때 ACK를 얹음 | 받은 번호 목록을 비우지 않음 → **데이터 패킷의 99.9%에 MP_ACK가 붙고 72% 이상이 중복** | 코드, 실행(1회) | [#50](https://github.com/jspyo-keti/mpquic-ns3/issues/50) |
 | 16 | 스트림 수신 버퍼 | `quic-stream-rx-buffer.cc` 172~222, `quic-stream-base.cc` 478 | 순서대로 앱에 전달 | 순서 번호를 보지 않고 맨 앞부터 꺼냄 → **데이터 유실**, 잘못된 내용 전달 | 코드, 실행(1개 조건, 3회) | [#45](https://github.com/jspyo-keti/mpquic-ns3/issues/45) |
 | 17 | 재전송 패킷 크기 | `quic-socket-base.cc` `DoRetransmit` | 패킷 하나는 최대 크기까지 | 손실된 데이터를 모두 합쳐 한 패킷으로 보냄(7,310 B) → IP 조각 여러 개 | 코드, 실행(1개 조건) | [#57](https://github.com/jspyo-keti/mpquic-ns3/issues/57) |
+| 18 | OLIA 경로 사이 조정 | `quic-socket-base.cc` `GetOliaAlpha`, `mp-quic-congestion-ops.cc` `OnPacketAckedCC` | 좋은 경로의 cwnd를 키우고 가장 큰 cwnd를 줄임 | 경로 0이 항상 "cwnd가 가장 큰 경로"에 들고, 줄여야 할 때도 늘림 → **P0 cwnd가 작아지면 회복이 어려움** | 코드, 실행 | [#61](https://github.com/jspyo-keti/mpquic-ns3/issues/61) |
 
 ### 실행 확인 조건
 
@@ -471,6 +472,8 @@ mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --
 
 ## 13. OLIA: 멈춘 경로가 합계에 남아 남은 경로의 cwnd가 늘지 않음
 
+> **수정됨**(2026-12-28, #48). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/48-olia-stalled.md`
+
 ```cpp
 // quic-socket-base.cc 2385: 모든 서브플로우를 더함. 멈춘 경로도 마지막 cwnd와 RTT로 계산됨
 sum_rate += m_subflows[pid]->GetRate();
@@ -644,3 +647,7 @@ mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 -
 9. 14번(IP 조각화)은 `MaxPacketSize`를 1400으로 줄일지, 지금 값을 두고 손실률을 IP 패킷 기준이라고 밝힐지 정한다. 줄이면 1~3주차 결과를 다시 만들어야 한다.
 10. 15번(MP_ACK 동봉)은 11번을 고친 뒤에 정한다.
 11. 2·5·9번은 지금 실험에 영향이 없거나 실험 프로그램 쪽에서 우회할 수 있다. 기록만 유지한다.
+
+## 18. OLIA: 경로 사이 조정이 일어나지 않음
+
+> **수정됨**(2026-12-28, #61). 원인, 수정 내용, 결과: `fix/61-olia-alpha.md`
