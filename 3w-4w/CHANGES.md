@@ -2984,5 +2984,6 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 |---|---|---|
 | `mpquic-sched-lab.cc` | 지정 없음(`src/quic` 기본값 1,460 B) | `Config::SetDefault ("ns3::QuicSocketBase::MaxPacketSize", UintegerValue (1400))`. `cmd.Parse` 앞이라 명령줄로 바꿀 수 있다 |
 | `visual.cc` | 주석: 패킷이 항상 조각으로 나뉜다고 설명 | 주석: 1,460 B일 때만 나뉜다고 설명 |
+| `3w-4w/ratio_check.py`, `plot_w3_summary.py` | `WIRE = 1520` 고정 | `wire_size (ts)`: cwnd 최소값이 2,920 B면 1,520, 아니면 1,450 |
 
 이유와 비교 결과: `docs/fix/49-packet-size.md`
