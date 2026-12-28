@@ -640,6 +640,46 @@ bool QuicSocketTxBuffer::HasUnacked (uint8_t pathId) const
   return false;
 }
 
+void QuicSocketTxBuffer::KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool requeue)
+{
+  NS_LOG_FUNCTION (this << seq << (int) pathId << requeue);
+  for (const auto &item : m_subflowSentList[pathId])
+    {
+      if (item->m_packetNumber != seq || item->m_isStream0)     // stream 0 is only sent on path 0
+        {
+          continue;
+        }
+      item->m_probe = true;
+      if (requeue)
+        {
+          Ptr<QuicSocketTxItem> copy = CreateObject<QuicSocketTxItem> ();
+          copy->m_isStream = item->m_isStream;
+          copy->m_packet = Create<Packet> ();
+          QuicSocketTxItem::MergeItems (*copy, *item);
+          copy->m_retrans = true;
+          m_scheduler->Add (copy, true);
+        }
+      return;
+    }
+}
+
+void QuicSocketTxBuffer::DropProbes (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  for (auto it = m_subflowSentList[pathId].begin (); it != m_subflowSentList[pathId].end (); )
+    {
+      if ((*it)->m_probe)
+        {
+          m_sentSizeList[pathId] -= (*it)->m_packet->GetSize ();
+          it = m_subflowSentList[pathId].erase (it);
+        }
+      else
+        {
+          ++it;
+        }
+    }
+}
+
 std::vector<Ptr<QuicSocketTxItem> > QuicSocketTxBuffer::DetectLostPackets (uint8_t pathId)
 {
   NS_LOG_FUNCTION (this);
@@ -934,8 +974,10 @@ int QuicSocketTxBuffer::SentListIsEmpty()
 {
   NS_LOG_FUNCTION (this);
   for (uint8_t pid = 0; pid < m_subflowSentList.size(); pid++){
-    if (!m_subflowSentList[pid].empty()) {
-      return false;
+    for (const auto &item : m_subflowSentList[pid]) {
+      if (!item->m_probe) {       // the data of a probe is tracked on the path that delivers it
+        return false;
+      }
     }
   }
   return true;

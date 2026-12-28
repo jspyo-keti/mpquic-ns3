@@ -87,6 +87,8 @@ public:
   uint32_t m_tlpCount;                     /**< The number of times a tail loss probe has been sent without
                                             *   receiving an ack. */
   uint32_t m_rtoCount;                      //!< The number of times an rto has been sent without receiving an ack.
+  bool m_pathFailed {false};                //!< The path does not answer; another path carries the data (PathFailover)
+  SequenceNumber32 m_largestSentBeforeFailure {0};  //!< Last packet number, ACK-only packets included, before m_pathFailed
   SequenceNumber32 m_largestSentBeforeRto;  //!< The last packet number sent prior to the first retransmission timeout.
   Time m_timeOfLastSentPacket;              //!< The time the most recent packet was sent.
   SequenceNumber32 m_largestAckedPacket;    //!< The largest packet number acknowledged in an ACK frame.
@@ -730,6 +732,21 @@ protected:
   void SendProbe (uint8_t pathId);
 
   /**
+   * \brief Tell whether another path can take over from a path
+   *
+   * \param pathId the path that does not answer
+   * \return true if there is another active path that has not failed
+   */
+  bool HasOtherPath (uint8_t pathId) const;
+
+  /**
+   * \brief RTO of a path while another path works: move its data there and probe the path with a copy
+   *
+   * \param pathId the path that does not answer
+   */
+  void FailOver (uint8_t pathId);
+
+  /**
    * \brief Handle retransmission after loss
    */
   void DoRetransmit (std::vector<Ptr<QuicSocketTxItem> > lostPackets, uint8_t pathId);
@@ -957,6 +974,7 @@ protected:
   // Protected: ------------ For Multipath Implementation -------------
   
   bool m_enableMultipath;
+  bool m_pathFailover {true};        //!< Send the data of a path that does not answer on another path
   CcType_t m_ccType;
   Ptr<MpQuicPathManager> m_pathManager;
   Ptr<MpQuicScheduler> m_scheduler;

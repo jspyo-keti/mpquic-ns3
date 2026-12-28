@@ -1,7 +1,7 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 /*
  * Loss recovery: retransmitted packets, RTT estimate, loss detection timer
- * (issues #42-#44, #46, #47; see 3w-4w/docs/fix/).
+ * (issues #42-#44, #46, #47, #67; see 3w-4w/docs/fix/).
  */
 
 #include "ns3/test.h"
@@ -190,6 +190,68 @@ private:
   }
 };
 
+/// #67: the data of a failed path goes back to the queue; the probe on that path is only a copy.
+class FailedPathTestCase : public TestCase
+{
+public:
+  FailedPathTestCase () : TestCase ("Data of a failed path is sent on another path")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<QuicSocketTxBuffer> buf = CreateObject<QuicSocketTxBuffer> ();
+    buf->SetScheduler (CreateObject<QuicSocketTxPFifoScheduler> ());
+    buf->AddSentList (1);
+    std::vector<uint32_t> frame;       // exact sizes, so that no packet is filled up with a part of the next frame
+    for (uint32_t n = 1; n <= 3; n++)
+      {
+        buf->Add (StreamFrame (1, 1000 * (n - 1), 1000));
+        frame.push_back (buf->NextSequence (1100, SequenceNumber32 (n), 0)->GetSize ());
+      }
+    const uint32_t size = buf->BytesInFlight (0);
+    NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), 0, "all sent on path 0");
+
+    // path 0 fails: everything waits for another path
+    buf->ResetSentList (0, 0);
+    buf->Retransmission (SequenceNumber32 (4), 0);
+    NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), size, "all data is back in the queue");
+    NS_TEST_ASSERT_MSG_EQ (buf->BytesInFlight (0), 0, "nothing is left on path 0");
+
+    // the probe takes the first packet, a copy stays in the queue at the front
+    Ptr<Packet> probe = buf->NextSequence (frame[0], SequenceNumber32 (4), 0);
+    buf->KeepAsProbe (SequenceNumber32 (4), 0, true);
+    NS_TEST_ASSERT_MSG_EQ (Offset (probe), 0, "the probe carries the oldest data");
+    NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), size, "the probe takes nothing out of the queue");
+    for (uint32_t n = 0; n < 3; n++)
+      {
+        NS_TEST_ASSERT_MSG_EQ (Offset (buf->NextSequence (frame[n], SequenceNumber32 (n + 1), 1)), 1000 * n, "order on path 1");
+      }
+    NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), 0, "all sent on path 1");
+
+    // path 1 delivers everything: the probe alone does not keep the connection open
+    NS_TEST_ASSERT_MSG_EQ (buf->SentListIsEmpty (), false, "path 1 waits for its ACK");
+    buf->OnAckUpdate (CreateObject<QuicSocketState> (), 3, std::vector<uint32_t> (), std::vector<uint32_t> (), 1);
+    NS_TEST_ASSERT_MSG_EQ (buf->SentListIsEmpty (), true, "only the probe is left");
+    NS_TEST_ASSERT_MSG_EQ (buf->HasUnacked (0), true, "the probe keeps the timer of path 0 on");
+
+    // path 0 answers again
+    NS_TEST_ASSERT_MSG_EQ (buf->OnAckUpdate (CreateObject<QuicSocketState> (), 4, std::vector<uint32_t> (), std::vector<uint32_t> (), 0).size (),
+                           1, "the ACK of the probe is new");
+    buf->DropProbes (0);
+    NS_TEST_ASSERT_MSG_EQ (buf->HasUnacked (0), false, "nothing left on path 0");
+    NS_TEST_ASSERT_MSG_EQ (buf->AppSize (), 0, "nothing is sent again");
+  }
+
+  uint32_t Offset (Ptr<Packet> p)
+  {
+    QuicSubheader sub;
+    p->PeekHeader (sub);
+    return sub.GetOffset ();
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -201,6 +263,7 @@ public:
     AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
     AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
     AddTestCase (new LossByNumberTestCase, TestCase::QUICK);
+    AddTestCase (new FailedPathTestCase, TestCase::QUICK);
   }
 };
 

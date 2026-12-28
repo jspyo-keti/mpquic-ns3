@@ -105,6 +105,7 @@ public:
   bool m_acked;                       //!< true if already passed to the application
   bool m_isStream;                    //!< true for frames of a stream (not control)
   bool m_isStream0;                       //!< true for a frame from stream 0
+  bool m_probe { false };                 //!< true for a probe of a failed path: its data is also sent on another path
   Time m_lastSent;                        //!< time at which it was sent
   Time m_ackTime;       //!< time at which the packet was first acked (if m_sacked is true)
   Time m_generated;       //!< expiration deadline for the TX item
@@ -304,6 +305,22 @@ public:
    * \return true if a packet sent on the path has not been acknowledged
    */
   bool HasUnacked (uint8_t pathId) const;
+
+  /**
+   * \brief Turn a packet just sent on a failed path into a probe: it is never retransmitted
+   *
+   * \param seq the packet number
+   * \param pathId the failed path
+   * \param requeue true to put a copy of its data back at the front of the queue, for another path
+   */
+  void KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool requeue);
+
+  /**
+   * \brief Remove the probes of a path from its sent list
+   *
+   * \param pathId the path
+   */
+  void DropProbes (uint8_t pathId);
 
   // /**
   //  * Set the TcpSocketState (tcb)
