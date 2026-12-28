@@ -42,6 +42,8 @@
 
 ## 1. RTO 백오프: `^`가 XOR
 
+> **수정됨**(2026-12-28, #47). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/47-timer-ops.md`
+
 ```cpp
 // quic-socket-base.cc  SetReTxTimeout
 1447    else
@@ -72,6 +74,8 @@
 
 ## 2. 핸드셰이크 타이머 백오프: 같은 XOR
 
+> **수정됨**(2026-12-28, #47). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/47-timer-ops.md`
+
 ```cpp
 // quic-socket-base.cc  SetReTxTimeout
 1427        alarmDuration = std::max (alarmDuration + m_subflows[pathId]->m_tcb->m_maxAckDelay,
@@ -85,6 +89,8 @@
 - 수정안: `(1 << m_handshakeCount)`.
 
 ## 3. TLP 대기 시간: `3 / 2`가 정수 나눗셈
+
+> **수정됨**(2026-12-28, #47). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/47-timer-ops.md`
 
 ```cpp
 // quic-socket-base.cc  SetReTxTimeout
@@ -134,6 +140,8 @@
 - 수정안: `tcbd->m_rttVar = (tcbd->m_rttVar * 3 + rttVarSample) / 4;`, `tcbd->m_smoothedRtt = (tcbd->m_smoothedRtt * 7 + latestRtt) / 8;` (컴파일 확인 안 함). 두 파일을 함께 고쳐야 한다.
 
 ## 5. 시간 기반 손실 판정 비율: `9 / 8`이 1.0
+
+> **수정됨**(2026-12-28, #47). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/47-timer-ops.md`
 
 ```cpp
 // quic-socket-base.cc
