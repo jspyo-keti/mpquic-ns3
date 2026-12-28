@@ -1,7 +1,7 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 /*
  * Loss recovery: retransmitted packets, RTT estimate, loss detection timer
- * (issues #42-#44, #46, #47, #67; see 3w-4w/docs/fix/).
+ * (issues #42-#44, #46, #47, #67), OLIA window (#61; see 3w-4w/docs/fix/).
  */
 
 #include "ns3/test.h"
@@ -252,6 +252,107 @@ private:
   }
 };
 
+/// Socket without a node that has two paths, for the OLIA coupling.
+class OliaTestSocket : public QuicSocketBase
+{
+public:
+  void AddPath (uint32_t cWnd, double rttMs, uint32_t bytesBetweenLosses)
+  {
+    Ptr<MpQuicSubFlow> s = CreateObject<MpQuicSubFlow> ();
+    s->m_flowId = m_subflows.size ();
+    s->m_subflowState = MpQuicSubFlow::Active;
+    SubflowInsert (s);
+    s->m_tcb->m_cWnd = cWnd;
+    s->m_tcb->m_lastRtt = MicroSeconds (1000 * rttMs);
+    s->m_tcb->m_bytesBeforeLost1 = bytesBetweenLosses;
+  }
+
+  double Alpha (uint8_t pathId)
+  {
+    return GetOliaAlpha (pathId);
+  }
+};
+
+/// #61: the best path with a small window gets +1/2, the path with the largest window -1/2, whatever their order.
+class OliaAlphaTestCase : public TestCase
+{
+public:
+  OliaAlphaTestCase () : TestCase ("OLIA: alpha of the best path and of the path with the largest window")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    for (uint8_t good = 0; good < 2; good++)
+      {
+        Ptr<OliaTestSocket> s = CreateObject<OliaTestSocket> ();
+        for (uint8_t i = 0; i < 2; i++)
+          {
+            s->AddPath (i == good ? 3000 : 300000, i == good ? 12 : 45, 100000);
+          }
+        NS_TEST_ASSERT_MSG_EQ (s->Alpha (good), 0.5, "best path is path " << (uint32_t) good);
+        NS_TEST_ASSERT_MSG_EQ (s->Alpha (1 - good), -0.5, "largest window, best path is path " << (uint32_t) good);
+      }
+
+    // the best path has the largest window: nothing to move
+    for (uint8_t good = 0; good < 2; good++)
+      {
+        Ptr<OliaTestSocket> s = CreateObject<OliaTestSocket> ();
+        for (uint8_t i = 0; i < 2; i++)
+          {
+            s->AddPath (i == good ? 300000 : 3000, i == good ? 12 : 45, 100000);
+          }
+        NS_TEST_ASSERT_MSG_EQ (s->Alpha (0), 0.0, "path 0, best path " << (uint32_t) good << " is full");
+        NS_TEST_ASSERT_MSG_EQ (s->Alpha (1), 0.0, "path 1, best path " << (uint32_t) good << " is full");
+      }
+  }
+};
+
+/// Makes the protected window update of OLIA callable.
+class OliaOps : public MpQuicCongestionOps
+{
+public:
+  void Ack (Ptr<QuicSocketState> tcb, double alpha, double sumRate)
+  {
+    Ptr<QuicSocketTxItem> item = Create<QuicSocketTxItem> ();
+    item->m_packetNumber = SequenceNumber32 (10);
+    item->m_packet = Create<Packet> (1000);
+    OnPacketAckedCC (tcb, item, alpha, sumRate);
+  }
+};
+
+/// #61: a negative alpha makes the window smaller, but not smaller than the minimum.
+class OliaDecreaseTestCase : public TestCase
+{
+public:
+  OliaDecreaseTestCase () : TestCase ("OLIA: the window follows the sign of the increase")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    const double noCoupling = 1e9;        // sum of the rates so large that only alpha counts
+    Ptr<QuicSocketState> tcb = CreateObject<QuicSocketState> ();
+    tcb->m_segmentSize = 1000;
+    tcb->m_kMinimumWindow = 2000;
+    tcb->m_ssThresh = 2000;
+    tcb->m_lastRtt = MilliSeconds (50);
+    OliaOps ops;
+
+    tcb->m_cWnd = 10000;
+    ops.Ack (tcb, 0.5, noCoupling);
+    NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_cWnd.Get (), 10050, 1, "alpha 0.5: 0.5 / 10 segments");
+    tcb->m_cWnd = 10000;
+    ops.Ack (tcb, -0.5, noCoupling);
+    NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_cWnd.Get (), 9950, 1, "alpha -0.5: -0.5 / 10 segments");
+    tcb->m_cWnd = 2100;
+    ops.Ack (tcb, -0.5, noCoupling);
+    NS_TEST_ASSERT_MSG_EQ (tcb->m_cWnd.Get (), 2000, "not below the minimum window");
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -264,6 +365,8 @@ public:
     AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
     AddTestCase (new LossByNumberTestCase, TestCase::QUICK);
     AddTestCase (new FailedPathTestCase, TestCase::QUICK);
+    AddTestCase (new OliaAlphaTestCase, TestCase::QUICK);
+    AddTestCase (new OliaDecreaseTestCase, TestCase::QUICK);
   }
 };
 
