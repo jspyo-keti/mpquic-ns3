@@ -1433,11 +1433,14 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
   //TODO check for special packets
   NS_LOG_FUNCTION (this);
 
-  // Don't arm the alarm if there are no packets with retransmittable data in flight.
-  //if (numRetransmittablePacketsOutstanding == 0)
-  if (false)
+  // one alarm per path: the previous one is replaced
+  m_subflows[pathId]->m_tcb->m_lossDetectionAlarm.Cancel ();
+
+  // Don't arm the alarm if there are no packets with retransmittable data in flight. Data that waits to
+  // be sent keeps it on: SendPendingData sends full packets only, the last part goes out with a probe.
+  if (m_socketState == OPEN && !m_txBuffer->HasUnacked (pathId) && m_txBuffer->AppSize () == 0)
     {
-      m_subflows[pathId]->m_tcb->m_lossDetectionAlarm.Cancel ();
+      NS_LOG_INFO ("Nothing to send or to be acknowledged on path " << (int) pathId << ", alarm off");
       return;
     }
 
@@ -1580,14 +1583,11 @@ QuicSocketBase::ReTxTimeout (uint8_t pathId)
   else if (m_subflows[pathId]->m_tcb->m_alarmType == 2 && m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs)
     {
       // Tail Loss Probe. Send one new data packet, do not retransmit - IETF Draft QUIC Recovery, Sec. 4.3.2
-      SequenceNumber32 next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
       NS_LOG_INFO ("TLP triggered");
-      uint32_t s = std::min (ConnectionWindow (pathId), GetSegSize ());
-      // cancel pacing to send packet immediately
-      m_pacingTimer.Cancel ();
-
-      SendDataPacket (next, s, m_connected,pathId);
+      // count first: sending arms the next alarm, which depends on the count
       m_subflows[pathId]->m_tcb->m_tlpCount++;
+      SendProbe (pathId);
+      SetReTxTimeout (pathId);
     }
   else if (m_subflows[pathId]->m_tcb->m_alarmType == 3)
     {
@@ -1598,24 +1598,32 @@ QuicSocketBase::ReTxTimeout (uint8_t pathId)
         }
       // RTO. Send two new data packets, do not retransmit - IETF Draft QUIC Recovery, Sec. 4.3.3
       NS_LOG_INFO ("RTO triggered");
-      SequenceNumber32 next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
-      uint32_t s = std::min (AvailableWindow (pathId), GetSegSize ());
-
-      // cancel pacing to send packet immediately
-      m_pacingTimer.Cancel ();
-
-      SendDataPacket (next, s, m_connected,pathId);
-      next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
-
-      s = std::min (AvailableWindow (pathId), GetSegSize ());
-
-      // cancel pacing, again
-      m_pacingTimer.Cancel ();
-
-      SendDataPacket (next, s, m_connected,pathId);
-
       m_subflows[pathId]->m_tcb->m_rtoCount++;
-    } 
+      SendProbe (pathId);
+      SendProbe (pathId);
+      SetReTxTimeout (pathId);
+    }
+}
+
+void
+QuicSocketBase::SendProbe (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+
+  // A probe must elicit an ACK, so it always carries data: new data, or the oldest unacknowledged data
+  // if there is none (RFC 9002, section 6.2.4). The congestion window does not block it (section 7.5),
+  // the flow control limit of the connection does.
+  uint32_t size = GetSegSize ();
+  SequenceNumber32 next = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
+  if (m_txBuffer->AppSize () == 0 || ConnectionWindow (pathId) < size)
+    {
+      size = std::min (m_txBuffer->RequeueOldest (next, pathId), size);
+      NS_LOG_INFO ("Probe with the oldest unacknowledged data, " << size << " bytes");
+    }
+
+  // cancel pacing to send packet immediately
+  m_pacingTimer.Cancel ();
+  SendDataPacket (next, size, m_connected, pathId);
 }
 
 uint32_t
@@ -2342,7 +2350,8 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
   rs->m_packetLoss = std::abs ((int) lostOut - (int) m_txBuffer->GetLost (pathId));
   m_subflows[pathId]->m_tcb->m_lastAckedSackedBytes = m_subflows[pathId]->m_tcb->m_delivered - delivered;
   // RTO packet acknowledged - IETF Draft QUIC Recovery, Sec. 4.3.3
-  if (m_subflows[pathId]->m_tcb->m_rtoCount > 0)
+  bool rtoVerified = false;
+  if (m_subflows[pathId]->m_tcb->m_rtoCount > 0 && !ackedPackets.empty ())
     {
       // Packets after the RTO have been acknowledged
       if (m_subflows[pathId]->m_tcb->m_largestSentBeforeRto.GetValue () < largestAcknowledged)
@@ -2365,11 +2374,10 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
               m_congestionControl->CongestionStateSet (
                 m_subflows[pathId]->m_tcb, TcpSocketState::CA_LOSS);
             }
+          rtoVerified = true;
         }
-      else
-        {
-          m_subflows[pathId]->m_tcb->m_rtoCount = 0;
-        }
+      // Handled once: otherwise every following ACK marks all packets in flight as lost again
+      m_subflows[pathId]->m_tcb->m_rtoCount = 0;
     }
 
   // Tail loss probe packet acknowledged - IETF Draft QUIC Recovery, Sec. 4.3.2
@@ -2411,6 +2419,11 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
         {
           DynamicCast<QuicCongestionOps> (m_congestionControl)->OnPacketsLost (
             m_subflows[pathId]->m_tcb, lostPackets);
+          if (rtoVerified)
+            {
+              // what OnRetransmissionTimeoutVerified of the congestion control does
+              m_subflows[pathId]->m_tcb->m_cWnd = m_subflows[pathId]->m_tcb->m_kMinimumWindow;
+            }
         }
       DoRetransmit (lostPackets,pathId);
     }
