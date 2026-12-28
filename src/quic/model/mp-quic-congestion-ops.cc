@@ -239,7 +239,9 @@ MpQuicCongestionOps::OnPacketAckedCC (Ptr<TcpSocketState> tcb,
       if (tcbd->m_cWnd > (uint32_t) 0) {
         double increase = (tcbd->m_cWnd/tcbd->m_segmentSize/pow(tcbd->m_lastRtt.Get().GetSeconds(),2))/pow(sum_rate,2)
                         + alpha/(tcbd->m_cWnd/tcbd->m_segmentSize);
-        tcbd->m_cWnd += fabs(increase)*tcbd->m_segmentSize;
+        // the increase is negative if alpha moves traffic to another path
+        int64_t cWnd = (int64_t) tcbd->m_cWnd.Get () + (int64_t) (increase*tcbd->m_segmentSize);
+        tcbd->m_cWnd = (uint32_t) std::max (cWnd, (int64_t) tcbd->m_kMinimumWindow);
       } else {
           tcbd->m_cWnd = tcbd->m_kMinimumWindow;
       }

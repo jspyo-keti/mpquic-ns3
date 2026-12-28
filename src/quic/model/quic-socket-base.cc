@@ -3563,12 +3563,20 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
       if (m_subflows[i]->m_tcb->m_cWnd > maxCwnd)
       {
         maxCwnd = m_subflows[i]->m_tcb->m_cWnd;
+        M.clear();        // only the paths with the largest value stay in the set
+      }
+      if (m_subflows[i]->m_tcb->m_cWnd == maxCwnd)
+      {
         M.push_back(i);
       }
       double rate = std::max(m_subflows[i]->m_tcb->m_bytesBeforeLost1,m_subflows[i]->m_tcb->m_bytesBeforeLost2)/pow(m_subflows[i]->m_tcb->m_lastRtt.Get().GetSeconds(),2);
       if (rate > maxr)
       {
         maxr = rate;
+        B.clear();
+      }
+      if (rate == maxr)
+      {
         B.push_back(i);
       }
   }
