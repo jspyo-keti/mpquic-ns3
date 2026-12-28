@@ -317,11 +317,27 @@ public:
   void KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool requeue);
 
   /**
+   * \brief Put a copy of the last probe of a path at the front of the queue, to send it again
+   *
+   * \param pathId the path
+   * \return false if the path has no probe
+   */
+  bool RequeueProbeCopy (uint8_t pathId);
+
+  /**
    * \brief Remove the probes of a path from its sent list
    *
    * \param pathId the path
+   * \param keep how many of the last probes stay
    */
-  void DropProbes (uint8_t pathId);
+  void DropProbes (uint8_t pathId, uint32_t keep = 0);
+
+  /**
+   * \brief Put a copy of the data of a sent packet at the front of the queue
+   *
+   * \param item the packet
+   */
+  void RequeueCopy (Ptr<QuicSocketTxItem> item);
 
   // /**
   //  * Set the TcpSocketState (tcb)

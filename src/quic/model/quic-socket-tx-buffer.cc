@@ -652,36 +652,62 @@ void QuicSocketTxBuffer::KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool
       item->m_probe = true;
       if (requeue)
         {
-          Ptr<QuicSocketTxItem> copy = CreateObject<QuicSocketTxItem> ();
-          copy->m_isStream = item->m_isStream;
-          copy->m_isStream0 = item->m_isStream0;
-          copy->m_packet = Create<Packet> ();
-          QuicSocketTxItem::MergeItems (*copy, *item);
-          copy->m_retrans = true;
-          if (copy->m_isStream0)
-            {
-              m_streamZeroList.insert (m_streamZeroList.begin (), copy);
-              m_streamZeroSize += copy->m_packet->GetSize ();
-              m_numFrameStream0InBuffer++;
-            }
-          else
-            {
-              m_scheduler->Add (copy, true);
-            }
+          RequeueCopy (item);
         }
       return;
     }
 }
 
-void QuicSocketTxBuffer::DropProbes (uint8_t pathId)
+void QuicSocketTxBuffer::RequeueCopy (Ptr<QuicSocketTxItem> item)
+{
+  NS_LOG_FUNCTION (this << item->m_packetNumber);
+  Ptr<QuicSocketTxItem> copy = CreateObject<QuicSocketTxItem> ();
+  copy->m_isStream = item->m_isStream;
+  copy->m_isStream0 = item->m_isStream0;
+  copy->m_packet = Create<Packet> ();
+  QuicSocketTxItem::MergeItems (*copy, *item);
+  copy->m_retrans = true;
+  if (copy->m_isStream0)
+    {
+      m_streamZeroList.insert (m_streamZeroList.begin (), copy);
+      m_streamZeroSize += copy->m_packet->GetSize ();
+      m_numFrameStream0InBuffer++;
+    }
+  else
+    {
+      m_scheduler->Add (copy, true);
+    }
+}
+
+bool QuicSocketTxBuffer::RequeueProbeCopy (uint8_t pathId)
 {
   NS_LOG_FUNCTION (this << (int) pathId);
-  for (auto it = m_subflowSentList[pathId].begin (); it != m_subflowSentList[pathId].end (); )
+  for (auto it = m_subflowSentList[pathId].rbegin (); it != m_subflowSentList[pathId].rend (); ++it)
+    {
+      if ((*it)->m_probe)
+        {
+          RequeueCopy (*it);
+          return true;
+        }
+    }
+  return false;
+}
+
+void QuicSocketTxBuffer::DropProbes (uint8_t pathId, uint32_t keep)
+{
+  NS_LOG_FUNCTION (this << (int) pathId << keep);
+  uint32_t probes = 0;
+  for (const auto &item : m_subflowSentList[pathId])
+    {
+      probes += item->m_probe;
+    }
+  for (auto it = m_subflowSentList[pathId].begin (); it != m_subflowSentList[pathId].end () && probes > keep; )
     {
       if ((*it)->m_probe)
         {
           m_sentSizeList[pathId] -= (*it)->m_packet->GetSize ();
           it = m_subflowSentList[pathId].erase (it);
+          probes--;
         }
       else
         {

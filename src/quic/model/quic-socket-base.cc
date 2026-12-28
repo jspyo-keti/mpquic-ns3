@@ -1700,14 +1700,12 @@ QuicSocketBase::FailOver (uint8_t pathId)
   // Probe the path with a copy, so that no data waits for it. With an empty queue the last probe is repeated.
   const bool repeat = m_txBuffer->AppSize () == 0;
   SequenceNumber32 next = ++tcb->m_nextTxSequence;
-  if (repeat)
+  if (repeat && !m_txBuffer->RequeueProbeCopy (pathId))
     {
       m_txBuffer->RequeueOldest (next, pathId);
     }
-  else
-    {
-      m_txBuffer->DropProbes (pathId);
-    }
+  // The RTT can be longer than the interval of the probes: without the older ones their ACK gives no RTT sample
+  m_txBuffer->DropProbes (pathId, 3);
   m_pacingTimer.Cancel ();
   SendDataPacket (next, GetSegSize (), m_connected, pathId);
   m_txBuffer->KeepAsProbe (next, pathId, !repeat);
