@@ -160,7 +160,8 @@ python3 run_sweep.py --group w3-sens --seeds 1-5
 ### 알려진 제약
 
 - `ho_fade`도 5-seed에서 절반 이상이 `completed=0`으로 끝났다(wifi5g 19/35, drone 18/35 + 중단 1). 원인은 단절과 다르며 `docs/handover-code-check-bug.md` 10번에 적었다. `ho_fade`의 완료 시간은 완료한 seed만의 값이므로 완료 횟수와 같이 읽는다.
-- **#42, #43, #67을 고친 뒤에는** `ho_blackout`과 `ho_mbb_emul`이 완료된다(seed 1, 28회 확인, `docs/fix/67-path-failover.md`). 아래는 고치기 전 동작이다.
+- **패킷 크기는 1,400 B다**(#49, 2026-12-28). 전에는 1,460 B라 IP 조각으로 나뉘었다. 그때의 결과와 완료 시간을 직접 비교하지 않는다. 전처럼 돌리려면 `--ns3::QuicSocketBase::MaxPacketSize=1460`.
+- **버그 수정(#41~#67) 뒤에는** 정상과 H1~H3 56회(7종, 프로파일 2개, seed 1)가 모두 완료된다(`docs/fix/`). 이 목록의 `ho_fade`, `ho_blackout`, `ho_mbb_emul`, `none` 설명은 고치기 전 동작이다.
 - `ho_blackout`, `ho_mbb_emul`, `ho_long`은 P0 단절 뒤 수신이 멈춰 `completed=0`(`status=incomplete`)으로 끝난다. TLP 타이머가 두 번 뒤 멈추는 문제(`docs/handover-code-check-bug.md` 6번) 때문이다. 원칙대로 우회하지 않고 `rx_bytes`·`last_rx_s`만 기록한다. 이런 실행도 `maxSimTime`(60 s)까지 시뮬레이션이 돌기 때문에 시간이 걸린다.
 - `none` 기준선은 스케줄러마다 크게 다르다. RR·EAT·MinRTT-multi는 wifi5g P0를 18~20 Mbps까지 쓰지만, MinRTT·Peekaboo·BLEST·ECF는 8~14 Mbps만 쓴다(MinRTT는 seed 5개 모두 MinRTT-multi보다 1.4~2배 늦음). 프로그램 문제가 아니라 MinRTT 계열 스케줄러 동작이며, 그래서 MinRTT에서는 `none`이 `ho_fade`보다 늦게 끝날 수 있다. 핸드오버 영향은 같은 스케줄러·seed의 `none`과 비교한다. 자세한 표와 해석 규칙은 `docs/experiment/none-baseline-check.md`.
 

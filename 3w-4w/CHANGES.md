@@ -2977,3 +2977,12 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 ## 버그 수정 기록의 위치
 
 #41부터의 `src/quic` 버그 수정은 이슈마다 `docs/fix/<이슈>-<이름>.md`에 before/after 코드와 검증 결과를 적는다. 진행 현황은 `plan/w3-bug-fix-plan.md`.
+
+## QUIC 패킷 크기 1,400 B (이슈 #49, 브랜치 fix/49-packet-size)
+
+| 파일(`scratch/mpquic-sched-lab/`) | before | after |
+|---|---|---|
+| `mpquic-sched-lab.cc` | 지정 없음(`src/quic` 기본값 1,460 B) | `Config::SetDefault ("ns3::QuicSocketBase::MaxPacketSize", UintegerValue (1400))`. `cmd.Parse` 앞이라 명령줄로 바꿀 수 있다 |
+| `visual.cc` | 주석: 패킷이 항상 조각으로 나뉜다고 설명 | 주석: 1,460 B일 때만 나뉜다고 설명 |
+
+이유와 비교 결과: `docs/fix/49-packet-size.md`
