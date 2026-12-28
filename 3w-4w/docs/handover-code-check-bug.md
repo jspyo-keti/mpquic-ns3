@@ -103,6 +103,8 @@
 
 ## 4. SRTT·RTTVAR 갱신: 계수가 모두 0
 
+> **수정됨**(2026-12-28, #46). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/46-srtt.md`
+
 ```cpp
 // mp-quic-congestion-ops.cc  UpdateRtt  (quic-congestion-ops.cc 161~172도 같음)
 165    if (tcbd->m_smoothedRtt == Seconds (0))

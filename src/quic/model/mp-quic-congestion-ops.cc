@@ -171,8 +171,8 @@ MpQuicCongestionOps::UpdateRtt (Ptr<TcpSocketState> tcb, Time latestRtt,
     {
       Time rttVarSample = Time (
         std::abs ((tcbd->m_smoothedRtt - latestRtt).GetDouble ()));
-      tcbd->m_rttVar = 3 / 4 * tcbd->m_rttVar + 1 / 4 * rttVarSample;
-      tcbd->m_smoothedRtt = 7 / 8 * tcbd->m_smoothedRtt + 1 / 8 * latestRtt;
+      tcbd->m_rttVar = (3 * tcbd->m_rttVar + rttVarSample) / 4;
+      tcbd->m_smoothedRtt = (7 * tcbd->m_smoothedRtt + latestRtt) / 8;
     }
 
 }

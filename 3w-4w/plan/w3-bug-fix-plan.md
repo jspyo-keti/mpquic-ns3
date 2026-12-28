@@ -15,7 +15,7 @@
 | 2 | #44 | 11 | 재전송 패킷에 옛 ACK 누적 | 280회 중 강제 종료 1회 | 완료 |
 | 3 | #45 | 16 | 수신 버퍼 데이터 유실 | 조기 종료 1회. 확인한 H3 4회 모두 43~111 KB 유실 | 완료 |
 | 3-1 | #57 | 17 | 손실 데이터를 한 패킷으로 재전송(#44 확인 중 발견) | 여러 개를 잃었을 때 IP 조각 | 완료 |
-| 4 | #46 | 4 | SRTT·RTTVAR 정수 나눗셈 | 타이머 길이 | 대기 |
+| 4 | #46 | 4 | SRTT·RTTVAR 정수 나눗셈 | 타이머 길이 | 완료 |
 | 5 | #47 | 1, 2, 3, 5 | 타이머 식의 연산자 오류 | 타이머 길이. 1번은 #42 뒤에 드러남 | 대기 |
 | 6 | #42 | 6 | 단절 뒤 타이머가 꺼짐 | H2·H3 140회 | 대기 |
 | 7 | #43 | 10 | ACK마다 타이머가 밀림 | H1 70회 중 36회 | 대기 |
@@ -83,8 +83,8 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 ### 4.4 #46 SRTT·RTTVAR
 - 파일: `model/mp-quic-congestion-ops.cc`, `model/quic-congestion-ops.cc`(`UpdateRtt`)
 - 수정: `(3·RTTVAR + 표본) / 4`, `(7·SRTT + 표본) / 8`
-- [ ] 시험: 표본을 차례로 넣은 SRTT·RTTVAR가 손으로 계산한 값과 같다(두 클래스 모두)
-- [ ] `timeseries.csv`의 SRTT(코드 값)가 0으로 떨어지지 않는다
+- [x] 시험: 표본을 차례로 넣은 SRTT·RTTVAR가 손으로 계산한 값과 같다(두 클래스 모두)
+- [x] `timeseries.csv`의 SRTT(코드 값)가 0으로 떨어지지 않는다
 
 ### 4.5 #47 타이머 식
 - 파일: `model/quic-socket-base.cc`(`SetReTxTimeout`, 생성자, 속성 기본값)
