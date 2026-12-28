@@ -6,6 +6,8 @@
 
 #include "ns3/test.h"
 #include "ns3/packet.h"
+#include "ns3/simulator.h"
+#include "ns3/mp-quic-subflow.h"
 #include "ns3/quic-congestion-ops.h"
 #include "ns3/mp-quic-congestion-ops.h"
 #include "ns3/quic-socket-base.h"
@@ -97,6 +99,64 @@ private:
   }
 };
 
+/// Socket without a node that has one unacknowledged packet on path 0.
+class TimerTestSocket : public QuicSocketBase
+{
+public:
+  void Prepare (Time srtt, Time rttVar)
+  {
+    m_socketState = OPEN;
+    Ptr<MpQuicSubFlow> s = CreateObject<MpQuicSubFlow> ();
+    s->m_flowId = 0;
+    s->m_subflowState = MpQuicSubFlow::Active;
+    SubflowInsert (s);
+    m_tcb = s->m_tcb;
+    m_tcb->m_smoothedRtt = srtt;
+    m_tcb->m_rttVar = rttVar;
+    InitializeScheduling ();
+    m_txBuffer->Add (StreamFrame (1, 0, 1000));
+    m_txBuffer->NextSequence (1400, SequenceNumber32 (1), 0);
+  }
+
+  /// Time until the loss detection timer fires, for the given probe counts.
+  double AlarmMs (uint32_t tlpCount, uint32_t rtoCount)
+  {
+    m_tcb->m_tlpCount = tlpCount;
+    m_tcb->m_rtoCount = rtoCount;
+    SetReTxTimeout (0);
+    return (m_tcb->m_nextAlarmTrigger - Simulator::Now ()).GetSeconds () * 1000;
+  }
+
+  Ptr<QuicSocketState> m_tcb;
+};
+
+/// #47: TLP after 1.5 SRTT, RTO doubles every time.
+class TimerDurationTestCase : public TestCase
+{
+public:
+  TimerDurationTestCase () : TestCase ("Loss detection timer: TLP and RTO duration")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<TimerTestSocket> socket = CreateObject<TimerTestSocket> ();
+    socket->Prepare (MilliSeconds (100), MilliSeconds (50));
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (0, 0), 150, 1e-3, "TLP = 1.5 SRTT");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (1, 0), 150, 1e-3, "second TLP");
+    double expected = 300;                                  // SRTT + 4 RTTVAR
+    for (uint32_t n = 0; n < 8; n++, expected *= 2)
+      {
+        NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, n), expected, 1e-3, "RTO number " << n);
+      }
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 8), 60000, 1e-3, "at most 60 s");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 1000), 60000, 1e-3, "no overflow");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->m_tcb->m_kTimeReorderingFraction, 1.125, 1e-9, "9/8");
+    Simulator::Destroy ();
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -106,6 +166,7 @@ public:
     AddTestCase (new RetransmittedPacketSizeTestCase (1), TestCase::QUICK);
     AddTestCase (new RttEstimateTestCase<QuicCongestionOps> ("NewReno"), TestCase::QUICK);
     AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
+    AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
   }
 };
 

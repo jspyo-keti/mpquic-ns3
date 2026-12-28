@@ -174,7 +174,7 @@ QuicSocketBase::GetTypeId (void)
                    MakeUintegerAccessor (&QuicSocketState::m_kReorderingThreshold),
                    MakeUintegerChecker<uint32_t> ())
     .AddAttribute ("kTimeReorderingFraction", "Maximum reordering in time space before time based loss detection considers a packet lost",
-                   DoubleValue (9 / 8),
+                   DoubleValue (9.0 / 8),
                    MakeDoubleAccessor (&QuicSocketState::m_kTimeReorderingFraction),
                    MakeDoubleChecker<double> (0))
     .AddAttribute ("kUsingTimeLossDetection", "Whether time based loss detection is in use", 
@@ -369,7 +369,7 @@ QuicSocketState::GetTypeId (void)
                    MakeUintegerChecker<uint32_t> ())
     .AddAttribute ("kTimeReorderingFraction",
                    "Maximum reordering in time space before time based loss detection considers a packet lost",
-                   DoubleValue (9 / 8),
+                   DoubleValue (9.0 / 8),
                    MakeDoubleAccessor (&QuicSocketState::m_kTimeReorderingFraction),
                    MakeDoubleChecker<double> (0))
     .AddAttribute ("kUsingTimeLossDetection",
@@ -428,7 +428,7 @@ QuicSocketState::QuicSocketState ()
     m_kMaxTLPs (
       2),
     m_kReorderingThreshold (3),
-    m_kTimeReorderingFraction (9 / 8),
+    m_kTimeReorderingFraction (9.0 / 8),
     m_kUsingTimeLossDetection (
       false),
     m_kMinTLPTimeout (MilliSeconds (10)),
@@ -1415,6 +1415,18 @@ QuicSocketBase::SendDataPacket (SequenceNumber32 packetNumber, uint32_t maxSize,
   return sz;
 }
 
+/// Exponential backoff: d * 2^count, at most 60 s (RFC 6298, section 2.5) unless d is longer.
+static Time
+Backoff (Time d, uint32_t count)
+{
+  const Time maxDuration = std::max (d, Seconds (60));
+  for (; count > 0 && d < maxDuration; count--)
+    {
+      d = 2 * d;
+    }
+  return std::min (d, maxDuration);
+}
+
 void
 QuicSocketBase::SetReTxTimeout (uint8_t pathId)
 {
@@ -1450,7 +1462,7 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
         }
       alarmDuration = std::max (alarmDuration + m_subflows[pathId]->m_tcb->m_maxAckDelay,
                                 m_subflows[pathId]->m_tcb->m_kMinTLPTimeout);
-      alarmDuration = alarmDuration * (2 ^ m_subflows[pathId]->m_tcb->m_handshakeCount);
+      alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_handshakeCount);
       m_subflows[pathId]->m_tcb->m_alarmType = 0;
     }
   else if (m_subflows[pathId]->m_tcb->m_lossTime != Seconds (0))
@@ -1464,7 +1476,7 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
     {
       NS_LOG_LOGIC ("m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs");
       // Tail Loss Probe
-      alarmDuration = std::max ((3 / 2) * m_subflows[pathId]->m_tcb->m_smoothedRtt + m_subflows[pathId]->m_tcb->m_maxAckDelay,
+      alarmDuration = std::max (3 * m_subflows[pathId]->m_tcb->m_smoothedRtt / 2 + m_subflows[pathId]->m_tcb->m_maxAckDelay,
                                 m_subflows[pathId]->m_tcb->m_kMinTLPTimeout);
       m_subflows[pathId]->m_tcb->m_alarmType = 2;
     }
@@ -1474,7 +1486,7 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
       alarmDuration = m_subflows[pathId]->m_tcb->m_smoothedRtt + 4 * m_subflows[pathId]->m_tcb->m_rttVar
                     + m_subflows[pathId]->m_tcb->m_maxAckDelay;
       alarmDuration = std::max (alarmDuration, m_subflows[pathId]->m_tcb->m_kMinRTOTimeout);
-      alarmDuration = alarmDuration * (2 ^ m_subflows[pathId]->m_tcb->m_rtoCount);
+      alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_rtoCount);
       m_subflows[pathId]->m_tcb->m_alarmType = 3;
     }
   NS_LOG_INFO ("Schedule ReTxTimeout at time " << Simulator::Now ().GetSeconds () << " to expire at time " << (Simulator::Now () + alarmDuration).GetSeconds ());
