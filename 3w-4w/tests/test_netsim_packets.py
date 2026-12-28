@@ -33,11 +33,22 @@ class NetsimPacketsTest(unittest.TestCase):
         n = nsp.add_tokens(doc, states, t_comm=1.0)
         self.assertEqual(n, 2)
         colors = [e["color"] for e in doc["events"] if e["type"] == "node-color"]
-        self.assertEqual(colors, [blue, nsp.BLACK])   # ACK at app time 2.5 s: path cut
+        self.assertEqual(colors, [blue, nsp.LIGHT_BLACK])   # ACK at app time 2.5 s: path cut
         times = [e.get("nanoseconds", 0) for e in doc["events"]]
         self.assertEqual(times, sorted(times))
         self.assertEqual(len(doc["nodes"]), 6 + nsp.POOL)
 
+
+    def test_cut_packets_by_direction(self):
+        nodes = [{"id": i, "position": {"x": 10 * i, "y": 0, "z": 0}} for i in range(4)]
+        doc = {"configuration": {"max-time": 0}, "nodes": nodes, "events": []}
+        states = {0: [(0.0, 25, 5, False), (2.0, 25, 5, True)]}
+        tx = [{"type": "node-transmit", "id": i, "nanoseconds": int(t * 1e9)} for t, i in ((1.5, 2), (1.6, 3), (3.5, 2), (3.6, 3))]
+        nsp.add_tokens(doc, states, t_comm=1.0, tx=tx)
+        p0 = nsp.PATH_COLORS[0]
+        self.assertEqual([e["color"] for e in doc["events"] if e["type"] == "node-color"],
+                         [p0, nsp.light(p0), nsp.BLACK, nsp.LIGHT_BLACK])
+        self.assertNotIn(nsp.LIGHT_BLACK, (nsp.BLACK, nsp.GRAY))     # GRAY = the link while it is cut
 
     def test_token_is_not_reused_while_flying(self):
         # more packets in the air than POOL: P0 is slow (2.9 s per hop), then P1 starts

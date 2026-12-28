@@ -34,9 +34,7 @@ VARS = [
     ("cwnd", "cwnd_bytes", 1e-3, "KB", "Congestion window", False),
     ("inflight", "inflight_bytes", 1e-3, "KB", "Bytes in flight", False),
     ("rtt_sample", "rtt_last_ms", 1, "ms", "RTT sample", False),
-    ("srtt_code", "srtt_code_ms", 1, "ms", "SRTT used by the code (integer-division bug)", False),
-    ("srtt", "srtt_ms", 1, "ms", "SRTT recomputed as EWMA of RTT samples", False),
-    ("srtt_compare", ["srtt_code_ms", "srtt_ms"], 1, "ms", "SRTT: code value (thin) vs EWMA (thick)", False),
+    ("srtt", "srtt_ms", 1, "ms", "Smoothed RTT", False),
     ("retrans_bytes", "retrans_bytes_total", 1e-3, "KB", "Retransmitted STREAM bytes (cumulative)", True),
     ("retrans_frames", "retrans_frames_total", 1, "frames", "Retransmitted STREAM frames (cumulative)", True),
     ("retrans_pkts", "retrans_pkts_total", 1, "packets", "Retransmitted QUIC packets (cumulative; compare with drops)", True),
@@ -69,13 +67,7 @@ def shade_events(ax, ev, tmax):
 def draw(ax, ts, ev, tmax, var, every):
     _, col, scale, ylabel, title, step = var
     shade_events(ax, ev, tmax)
-    if isinstance(col, list):
-        # comparison: first column thin, second thick, same path color
-        for k, g in ts.groupby("path_id"):
-            for c, lw, lab in ((col[0], 1.2, "code"), (col[1], LW, "EWMA")):
-                ax.plot(g["time_s"], g[c] * scale, color=PATH_COLOR.get(k, "k"), lw=lw,
-                        ls=PATH_STYLE.get(k, "-"), label="P%d %s" % (k, lab))
-    elif col not in ts.columns:
+    if col not in ts.columns:
         ax.text(0.5, 0.5, "no column %s" % col, transform=ax.transAxes, ha="center")
     else:
         for k, g in ts.groupby("path_id"):

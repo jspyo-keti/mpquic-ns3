@@ -44,7 +44,7 @@ KPI_CHARTS = [("stall_dur_s", "s", "Application stall after the event", "07_stal
 TS_VARS = [("rx_rate", "inst_thr_mbps", 1, "Mb/s", "Received per interval, data direction"),
            ("cwnd", "cwnd_bytes", 1e-3, "KB", "Congestion window"),
            ("inflight", "inflight_bytes", 1e-3, "KB", "Bytes in flight"),
-           ("srtt", "srtt_ms", 1, "ms", "SRTT recomputed as EWMA of RTT samples")]
+           ("srtt", "srtt_ms", 1, "ms", "Smoothed RTT")]
 KEY = ["scenario", "scheduler", "seed"]
 
 

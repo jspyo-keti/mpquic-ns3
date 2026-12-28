@@ -14,8 +14,7 @@
 // Everything here only reads state: protected members of QuicSocketBase are reached with
 // member pointers (QuicPeek), in-flight is read from the tx buffer (QuicSocketBase::
 // BytesInFlight would also write m_tcb->m_bytesInFlight, which Peekaboo reads), traces are
-// passive. SRTT from the code (m_smoothedRtt) is logged as is; it is known to be wrong
-// (integer division, bug list 4), so an EWMA of the RTT samples is logged next to it.
+// passive. SRTT and RTTVAR are the values the simulator uses (correct since #46).
 struct QuicPeek : public QuicSocketBase
 {
   static std::vector<Ptr<MpQuicSubFlow> > QuicSocketBase::*Subflows ()
@@ -46,9 +45,6 @@ struct StreamPeek : public QuicStreamBase
 
 struct TsPath
 {
-  bool rttHooked = false;
-  double srtt = -1;        // EWMA of RTT samples (ms), RFC 6298 gains
-  double rttvar = 0;
   uint64_t retxBytes = 0;  // STREAM bytes sent again (offset below the highest sent)
   uint64_t retxFrames = 0;
   uint64_t retxPkts = 0;   // QUIC packets carrying at least one retransmitted STREAM frame
@@ -99,7 +95,7 @@ static std::vector<TsEvent> g_tsEvents;   // link events not written yet
 // One chart (NetSimulyzer collection / NetAnim counter) per variable, P0 and P1 in each.
 enum TsSeries
 {
-  TS_TX, TS_RX, TS_TX_RATE, TS_RX_RATE, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT_CODE, TS_SRTT_EWMA,
+  TS_TX, TS_RX, TS_TX_RATE, TS_RX_RATE, TS_CWND, TS_INFLIGHT, TS_RTT, TS_SRTT,
   TS_RETX_B, TS_RETX_N, TS_RETX_P, TS_DROP_DATA, TS_DROP_ACK, TS_QDROP_DATA, TS_QDROP_ACK, TS_TLP, TS_RTO, TS_ALARM,
   TS_STATE, TS_N
 };
@@ -117,8 +113,7 @@ static const TsVarDef g_tsVar[TS_N] = {
   {"경로별 혼잡 윈도 cwnd (KB)", "혼잡 윈도 KB", false},
   {"경로별 전송 중 바이트 in-flight (KB)", "전송 중 KB", false},
   {"경로별 RTT 표본 (ms)", "RTT 표본 ms", false},
-  {"경로별 SRTT 코드 값 (ms, 정수 나눗셈 버그 포함)", "SRTT 코드 값 ms", false},
-  {"경로별 SRTT 재계산 값 (RTT 표본의 EWMA, ms)", "SRTT EWMA ms", false},
+  {"경로별 SRTT (ms)", "SRTT ms", false},
   {"경로별 재전송 STREAM 바이트 (누적, KB)", "재전송 KB", true},
   {"경로별 재전송 STREAM 프레임 수 (누적)", "재전송 프레임", true},
   {"경로별 재전송 QUIC 패킷 수 (누적, 드롭 수와 비교용)", "재전송 패킷", true},
@@ -130,27 +125,6 @@ static const TsVarDef g_tsVar[TS_N] = {
   {"경로별 RTO 횟수", "RTO 횟수", true},
   {"경로별 손실 감지 타이머 동작 여부 (1 = 동작 중)", "손실 타이머 동작", true},
   {"경로별 서브플로우 상태 (0 Validating, 1 Active, 2 Closing, 3 Closed)", "서브플로우 상태", true}};
-
-static void
-TsRtt (uint32_t k, Time, Time v)
-{
-  double r = v.GetSeconds () * 1000.0;
-  if (r <= 0 || k >= g_ts.p.size ())
-    {
-      return;
-    }
-  TsPath &tp = g_ts.p[k];
-  if (tp.srtt < 0)
-    {
-      tp.srtt = r;
-      tp.rttvar = r / 2;
-    }
-  else
-    {
-      tp.rttvar = 0.75 * tp.rttvar + 0.25 * std::fabs (tp.srtt - r);
-      tp.srtt = 0.875 * tp.srtt + 0.125 * r;
-    }
-}
 
 static void
 TsDrop (uint32_t k, bool data, Ptr<const Packet>)
@@ -262,8 +236,7 @@ TsServerRx (const Ipv4Header &ip, Ptr<const Packet> p, uint32_t iface)
     }
 }
 
-// Connects the RTT trace of every path as soon as its subflow exists (checked every 1 ms until
-// all paths are connected), so that no RTT sample of the first bin is missed.
+// Finds the QUIC socket of the client application (checked every 1 ms until it exists).
 static void
 TsHook ()
 {
@@ -275,21 +248,7 @@ TsHook ()
           g_ts.sock = DynamicCast<QuicSocketBase> (a->GetSocket ());
         }
     }
-  bool all = false;
-  if (g_ts.sock)
-    {
-      std::vector<Ptr<MpQuicSubFlow> > &sf = (*g_ts.sock).*QuicPeek::Subflows ();
-      for (uint32_t k = 0; k < g_ts.p.size () && k < sf.size (); ++k)
-        {
-          if (!g_ts.p[k].rttHooked)
-            {
-              sf[k]->m_tcb->TraceConnectWithoutContext ("RTT", MakeBoundCallback (&TsRtt, k));
-              g_ts.p[k].rttHooked = true;
-            }
-        }
-      all = sf.size () >= g_ts.p.size ();
-    }
-  if (!all && Simulator::Now ().GetSeconds () + 0.001 < g_ts.stop)
+  if (!g_ts.sock && Simulator::Now ().GetSeconds () + 0.001 < g_ts.stop)
     {
       Simulator::Schedule (MilliSeconds (1), &TsHook);
     }
@@ -405,7 +364,7 @@ TsSample ()
           bool hasSentList = sf[k]->m_subflowState.Get () == MpQuicSubFlow::Active;
           double inflight = hasSentList ? txb->BytesInFlight (k) : 0;
           double rtt = tcb->m_lastRtt.Get ().GetSeconds () * 1000.0;
-          double srttCode = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
+          double srtt = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
           bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();
           int state = static_cast<int> (sf[k]->m_subflowState.Get ());
           const uint64_t txBin = tx[k] - tp.lastTx, rxBin = rx[k] - tp.lastRx;
@@ -414,9 +373,9 @@ TsSample ()
           double rxRate = rxBin * 8.0 / g_ts.interval / 1e6;
           // Layer A columns; empty = no value (no RTT sample yet, no target, nothing sent in the bin)
           g_ts.out << tApp << "," << k << "," << txBin << "," << rxBin << "," << rxRate << ",";
-          if (tp.srtt >= 0)
+          if (srtt > 0)
             {
-              g_ts.out << tp.srtt;
+              g_ts.out << srtt;
             }
           g_ts.out << "," << cwnd << "," << inflight << "," << loss - tp.lastLoss << ","
                    << tp.retxPkts - tp.lastRetx << "," << state << ",";
@@ -431,8 +390,8 @@ TsSample ()
             }
           g_ts.out << "," << TsTakeEvents (k, tApp);
           // diagnosis columns
-          g_ts.out << "," << tcb->m_ssThresh.Get () << "," << rtt << "," << srttCode << ","
-                   << tcb->m_rttVar.GetSeconds () * 1000.0 << "," << tp.rttvar << ","
+          g_ts.out << "," << tcb->m_ssThresh.Get () << "," << rtt << ","
+                   << tcb->m_rttVar.GetSeconds () * 1000.0 << ","
                    << static_cast<int> (tcb->m_congState.Get ()) << "," << tcb->m_tlpCount << ","
                    << tcb->m_rtoCount << "," << (alarm ? 1 : 0) << "," << unsigned (tcb->m_alarmType) << ","
                    << txRate << "," << tx[k] << "," << rx[k] << "," << *g_ts.appRx << "," << tp.txPkts << ","
@@ -451,8 +410,7 @@ TsSample ()
           v[TS_CWND] = cwnd / 1000.0;
           v[TS_INFLIGHT] = inflight / 1000.0;
           v[TS_RTT] = rtt;
-          v[TS_SRTT_CODE] = srttCode;
-          v[TS_SRTT_EWMA] = tp.srtt < 0 ? 0 : tp.srtt;
+          v[TS_SRTT] = srtt;
           v[TS_RETX_B] = tp.retxBytes / 1000.0;
           v[TS_RETX_N] = tp.retxFrames;
           v[TS_RETX_P] = tp.retxPkts;
@@ -510,7 +468,7 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
   g_ts.out << std::setprecision (9);
   g_ts.out << "time_s,path_id,tx_bytes,rx_bytes,inst_thr_mbps,srtt_ms,cwnd_bytes,inflight_bytes,"
               "loss_pkts,retrans_pkts,subflow_state,target_ratio,actual_ratio,trigger_event,"
-              "ssthresh_bytes,rtt_last_ms,srtt_code_ms,rttvar_code_ms,rttvar_ms,cong_state,tlp_count,"
+              "ssthresh_bytes,rtt_last_ms,rttvar_ms,cong_state,tlp_count,"
               "rto_count,alarm_running,alarm_type,tx_rate_mbps,tx_bytes_total,rx_bytes_total,"
               "app_rx_bytes_total,tx_pkts_total,retrans_pkts_total,retrans_frames_total,"
               "retrans_bytes_total,drop_data_pkts_total,drop_ack_pkts_total,qdrop_data_pkts_total,"
@@ -595,13 +553,6 @@ TimeseriesSetup (const std::string &outPrefix, double tsInterval, double commSta
       Ptr<netsimulyzer::SeriesCollection> waiting = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
       waiting->SetAttribute ("Name", StringValue ("수신 버퍼: 앞 데이터를 기다리는 양 (서버, MB)"));
       waiting->Add (g_ts.nsBuf[1]);
-      Ptr<netsimulyzer::SeriesCollection> cmp = CreateObject<netsimulyzer::SeriesCollection> (nsOrch);
-      cmp->SetAttribute ("Name", StringValue ("경로별 SRTT 비교: 코드 값과 EWMA (ms)"));
-      for (uint32_t k = 0; k < n; ++k)
-        {
-          cmp->Add (g_ts.p[k].ns[TS_SRTT_CODE]);
-          cmp->Add (g_ts.p[k].ns[TS_SRTT_EWMA]);
-        }
     }
   if (anim)
     {
