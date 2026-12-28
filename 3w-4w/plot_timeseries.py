@@ -16,9 +16,8 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import pandas as pd  # noqa: E402
 
-from log_columns import read_timeseries  # noqa: E402
+from log_columns import read_events, read_timeseries  # noqa: E402
 from plot_style import use_korean_font  # noqa: E402
 
 LW = 2.6
@@ -105,7 +104,7 @@ def main():
     use_korean_font()
     ts = read_timeseries(os.path.join(a.run_dir, "timeseries.csv"))
     evp = os.path.join(a.run_dir, "events.csv")
-    ev = pd.read_csv(evp) if os.path.exists(evp) else None
+    ev = read_events(evp) if os.path.exists(evp) else None
     tmax = a.tmax if a.tmax else ts["time_s"].max()
     ts = ts[ts["time_s"] <= tmax]
     dt = ts["time_s"].diff()

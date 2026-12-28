@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from log_columns import read_timeseries  # noqa: E402
+from log_columns import read_events, read_timeseries  # noqa: E402
 from plot_style import use_korean_font  # noqa: E402
 from plot_timeline import TIMELINE_TMAX, draw_all  # noqa: E402
 from plot_timeseries import LW, PATH_COLOR, PATH_STYLE, shade_events  # noqa: E402
@@ -196,7 +196,7 @@ def ts_figs(raw, entry, scheds, seeds, tmax, out):
     data = {s: load_ts(raw, entry, s, seeds) for s in scheds}
     ev = None
     for p in sorted(raw.glob(entry + "__*/events.csv")):
-        ev = pd.read_csv(p)
+        ev = read_events(p)
         break
     ncol = 2
     nrow = (len(scheds) + 1) // ncol

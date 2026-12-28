@@ -166,7 +166,7 @@ def build_args(scen, sid, seed):
 
 def viz_args(params):
     """--viz arguments: NetSimulyzer JSON of the whole run and NetAnim XML from 0.5 s before the first
-    event to 1.5 s after hoStart + hoDur (blackout recovery and the ho_mbb_emul cut are inside)."""
+    event to 1.5 s after hoStart + hoDur (blackout recovery and the end of P0 in ho_mbb and ho_mbb_emul are inside)."""
     start, dur = float(params.get("hoStart", 2.0)), float(params.get("hoDur", 2.0))
     return ["--netsim=netsim.json", "--anim=anim.xml", f"--animStart={max(0.0, start - 0.5):g}",
             f"--animStop={start + dur + 1.5:g}"]

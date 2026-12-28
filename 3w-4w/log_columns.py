@@ -66,3 +66,13 @@ def read_timeseries(path):
         return from_old(ts, pd.read_csv(ev) if ev.exists() else None)
     ts["trigger_event"] = ts["trigger_event"].fillna("")
     return ts
+
+
+def read_events(path):
+    """events.csv of one run. ho_mbb opens and closes QUIC paths on links that stay up: cut = 1 where there is no path."""
+    ev = pd.read_csv(path)
+    if "label" in ev:
+        for r in ev[ev["label"].isin(["mbb_p1_open", "mbb_p0_abandon"])].itertuples():
+            same = ev["path"].eq(r.path)
+            ev.loc[same & (ev["t_app_s"] < r.t_app_s if r.label == "mbb_p1_open" else ev["t_app_s"] >= r.t_app_s), "cut"] = 1
+    return ev

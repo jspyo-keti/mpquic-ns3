@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 
-from log_columns import read_timeseries  # noqa: E402
+from log_columns import read_events, read_timeseries  # noqa: E402
 from plot_3panel import rtt_line  # noqa: E402
 from plot_style import C, use_paper_style  # noqa: E402
 from plot_sweep import COLOR, ORDER  # noqa: E402
@@ -81,7 +81,7 @@ def series(ts, metric):
 def draw(run_dir, metrics, tmax, out):
     run_dir = Path(run_dir)
     ts = read_timeseries(run_dir / "timeseries.csv")
-    ev = pd.read_csv(run_dir / "events.csv")
+    ev = read_events(run_dir / "events.csv")
     s = pd.read_csv(run_dir / "summary.csv").iloc[0]
     done = s["completed"] == 1
     ts = ts[ts["time_s"] <= (min(tmax, s["fct_s"]) if done else tmax) + 1e-9]

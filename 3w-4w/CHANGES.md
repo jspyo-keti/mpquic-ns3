@@ -3007,7 +3007,8 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `quic-socket-base.cc` | 끊긴 경로의 탐색 간격이 2배씩 늘어남 | 다른 경로가 살아 있으면 일정한 간격 |
 | `quic-socket-tx-buffer.{h,cc}` | 스트림 0은 경로 0에만 기록, 탐색 기록은 1개만 남김 | 보낸 경로에 기록, 탐색 기록은 최근 4개 |
 | `scenarios.{h,cc}`, `visual.{h,cc}`, `mpquic-sched-lab.cc` | `ho_mbb_emul`만 있음 | `ho_mbb` 추가. 열리지 않은 경로는 회색 링크 |
-| `scenarios.json`, `plot_style.py`, `plot_sweep.py` | - | `wifi5g_ho_mbb`, `drone_ho_mbb`, 그룹 `w3-mbb` |
+| `scenarios.json`, `plot_style.py`, `plot_sweep.py`, `plot_w3_summary.py` | - | `wifi5g_ho_mbb`, `drone_ho_mbb`, 그룹 `w3-mbb` |
+| `log_columns.py`, `kpi.py`, `plot_*.py` | 그림이 `events.csv`를 그대로 읽어, `ho_mbb`에서 열리지 않은 P1과 닫힌 P0가 정상 링크로 보임 | `read_events`가 경로가 없는 구간을 끊김으로 표시. KPI 값은 그대로 |
 | `tests/test_w3_summary.py` | 없어진 `WIRE`를 씀(#73에서 놓침) | `ratio_check`의 값을 씀 |
 
 이유와 비교 결과: `docs/fix/75-ho-mbb.md`
