@@ -1660,6 +1660,7 @@ QuicSocketBase::FailOver (uint8_t pathId)
   if (!tcb->m_pathFailed)
     {
       NS_LOG_INFO ("Path " << (int) pathId << " failed, its unacknowledged data goes to another path");
+      tcb->m_largestSentBeforeFailure = tcb->m_nextTxSequence;
       tcb->m_pathFailed = true;     // no longer in GetActiveSubflows: the scheduler does not see it
       m_txBuffer->ResetSentList (pathId, 0);
       std::vector<Ptr<QuicSocketTxItem> > lostPackets = m_txBuffer->DetectLostPackets (pathId);
@@ -2426,10 +2427,16 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
   // Count newly acked bytes
   uint32_t ackedBytes = previousWindow - m_txBuffer->BytesInFlight (pathId);
 
-  if (m_subflows[pathId]->m_tcb->m_pathFailed && !ackedPackets.empty ())
+  // Any packet sent after the failure proves that the path works again, an ACK-only one too. The probes are
+  // dropped here, before the loss detection: a lost probe is no sign of congestion.
+  bool recovered = m_subflows[pathId]->m_tcb->m_pathFailed
+    && largestAcknowledged > m_subflows[pathId]->m_tcb->m_largestSentBeforeFailure.GetValue ();
+  if (recovered)
     {
       NS_LOG_INFO ("Path " << (int) pathId << " answers again");
       m_subflows[pathId]->m_tcb->m_pathFailed = false;
+      m_subflows[pathId]->m_tcb->m_rtoCount = 0;
+      m_subflows[pathId]->m_tcb->m_tlpCount = 0;
       m_txBuffer->DropProbes (pathId);
     }
 
@@ -2605,7 +2612,7 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
 
   // Compute timers. Only for new information: restarting the alarm for an ACK that acknowledges nothing new
   // postpones it for ever when such ACKs arrive more often than the alarm duration.
-  if (!ackedPackets.empty ())
+  if (!ackedPackets.empty () || recovered)
     {
       SetReTxTimeout (pathId);
     }

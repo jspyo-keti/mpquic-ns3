@@ -88,6 +88,7 @@ public:
                                             *   receiving an ack. */
   uint32_t m_rtoCount;                      //!< The number of times an rto has been sent without receiving an ack.
   bool m_pathFailed {false};                //!< The path does not answer; another path carries the data (PathFailover)
+  SequenceNumber32 m_largestSentBeforeFailure {0};  //!< Last packet number, ACK-only packets included, before m_pathFailed
   SequenceNumber32 m_largestSentBeforeRto;  //!< The last packet number sent prior to the first retransmission timeout.
   Time m_timeOfLastSentPacket;              //!< The time the most recent packet was sent.
   SequenceNumber32 m_largestAckedPacket;    //!< The largest packet number acknowledged in an ACK frame.
