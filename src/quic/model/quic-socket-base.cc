@@ -3557,6 +3557,10 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
   double maxr = 0;
   for (uint8_t i = 0; i < m_subflows.size(); i++)
   {
+      if (!InOliaCoupling (i, pathId))
+      {
+        continue;
+      }
       if (m_subflows[i]->m_tcb->m_cWnd > maxCwnd)
       {
         maxCwnd = m_subflows[i]->m_tcb->m_cWnd;
@@ -3600,13 +3604,22 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
 
 }
 
+bool
+QuicSocketBase::InOliaCoupling (uint8_t i, uint8_t pathId) const
+{
+  return i == pathId || (m_subflows[i]->m_tcb->m_rtoCount == 0 && !m_subflows[i]->m_tcb->m_pathFailed);
+}
+
 double
 QuicSocketBase::GetOliaSumRate (uint8_t pathId)
 {
   double sum = 0;
   for (uint8_t i = 0; i < m_subflows.size (); i++)
     {
-      sum += m_subflows[i]->GetRate ();
+      if (InOliaCoupling (i, pathId))
+        {
+          sum += m_subflows[i]->GetRate ();
+        }
     }
   return sum;
 }
