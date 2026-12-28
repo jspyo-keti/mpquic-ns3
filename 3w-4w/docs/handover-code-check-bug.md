@@ -160,6 +160,8 @@
 
 ## 6. TLP 횟수 증가 순서: 세 번째 타이머가 아무것도 하지 않음
 
+> **수정됨**(2026-12-28, #42). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/42-timer-off.md`
+
 ```cpp
 // quic-socket-base.cc  ReTxTimeout
 1533    else if (m_subflows[pathId]->m_tcb->m_alarmType == 2 && m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs)
