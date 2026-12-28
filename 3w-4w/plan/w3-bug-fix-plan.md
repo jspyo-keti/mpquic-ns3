@@ -18,7 +18,7 @@
 | 4 | #46 | 4 | SRTT·RTTVAR 정수 나눗셈 | 타이머 길이 | 완료 |
 | 5 | #47 | 1, 2, 3, 5 | 타이머 식의 연산자 오류 | 타이머 길이. 1번은 #42 뒤에 드러남 | 완료 |
 | 6 | #42 | 6 | 단절 뒤 타이머가 꺼짐 | H2·H3 140회 | 완료 |
-| 7 | #43 | 10 | ACK마다 타이머가 밀림 | H1 70회 중 36회 | 대기 |
+| 7 | #43 | 10 | ACK마다 타이머가 밀림 | H1 70회 중 36회 | 완료 |
 | 8 | #50 | 8, 15 | 불필요한 MP_ACK | ACK 수, 헤더 약 0.6% | 대기 |
 | 9 | #48 | 13 | 멈춘 경로가 OLIA 증가량에 남음 | 6번 결과를 보고 필요한지 정함 | 대기 |
 | 10 | #49 | 14 | IP 조각화 | 1~3주차 결과 전체 | **사용자 결정 필요** |
@@ -108,8 +108,8 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 ### 4.7 #43 ACK마다 타이머가 밀림
 - 파일: `model/quic-socket-base.cc`(`OnReceivedAckFrame`)
 - 수정: 새로 확인된 데이터가 있을 때만 타이머를 다시 건다.
-- [ ] wifi5g `ho_fade` MinRTT seed 4에서 남아 있던 1,478 B가 재전송된다
-- [ ] H1의 종료 유형이 바뀐다
+- [x] ~~wifi5g `ho_fade` MinRTT seed 4에서 남아 있던 1,478 B가 재전송된다~~ → #42에서 이미 완료됨
+- [x] H1의 종료 유형이 바뀐다
 
 ### 4.8 #50 불필요한 MP_ACK
 - 파일: 8번 `model/quic-l5-protocol.cc`(`DispatchRecv`), 15번 `model/quic-socket-base.cc`(`SendDataPacket`)
