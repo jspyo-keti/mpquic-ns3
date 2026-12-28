@@ -472,6 +472,8 @@ mpquic-sched-lab --profile=drone --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 --
 
 ## 13. OLIA: 멈춘 경로가 합계에 남아 남은 경로의 cwnd가 늘지 않음
 
+> **수정됨**(2026-12-28, #48). 아래는 수정 전 코드 기준이다. 수정 내용: `fix/48-olia-stalled.md`
+
 ```cpp
 // quic-socket-base.cc 2385: 모든 서브플로우를 더함. 멈춘 경로도 마지막 cwnd와 RTT로 계산됨
 sum_rate += m_subflows[pid]->GetRate();

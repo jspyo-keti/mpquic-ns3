@@ -140,6 +140,7 @@ public:
   //For OLIA use
   uint32_t m_bytesBeforeLost1 {0};              //!< bytes acknowledged between the last two losses
   uint32_t m_bytesBeforeLost2 {0};              //!< bytes acknowledged since the last loss
+  double m_cWndFraction {0};                    //!< window change below 1 byte, kept for the next ACK
 };
 
 /**
@@ -991,6 +992,17 @@ protected:
   void OnReceivedPathResponseFrame (QuicSubheader &sub);
   
   double GetOliaAlpha(uint8_t pathId);
+  double GetOliaSumRate (uint8_t pathId);           //!< Sum of the rates of the paths in the OLIA coupling
+  /**
+   * \brief Check if a path takes part in the OLIA coupling
+   *
+   * A path that does not answer (RTO and no ACK since, or failed) sends nothing: its last window and RTT
+   * must not hold back the others.
+   *
+   * \param i the path to check
+   * \param pathId the path on which the ACK arrived; it always counts
+   */
+  bool InOliaCoupling (uint8_t i, uint8_t pathId) const;
   
   void UpdateReward (uint32_t oldValue, uint32_t newValue);
   int m_appCloseSentListNoEmpty {0};   //!< lab fix: was uninitialized (upstream issue #6)

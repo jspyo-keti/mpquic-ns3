@@ -1,8 +1,10 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 /*
  * Loss recovery: retransmitted packets, RTT estimate, loss detection timer
- * (issues #42-#44, #46, #47, #67), OLIA window (#61; see 3w-4w/docs/fix/).
+ * (issues #42-#44, #46, #47, #67), OLIA window (#48, #61; see 3w-4w/docs/fix/).
  */
+
+#include <cmath>
 
 #include "ns3/test.h"
 #include "ns3/packet.h"
@@ -262,6 +264,7 @@ public:
     s->m_flowId = m_subflows.size ();
     s->m_subflowState = MpQuicSubFlow::Active;
     SubflowInsert (s);
+    s->m_tcb->m_segmentSize = 1000;
     s->m_tcb->m_cWnd = cWnd;
     s->m_tcb->m_lastRtt = MicroSeconds (1000 * rttMs);
     s->m_tcb->m_bytesBeforeLost1 = bytesBetweenLosses;
@@ -270,6 +273,21 @@ public:
   double Alpha (uint8_t pathId)
   {
     return GetOliaAlpha (pathId);
+  }
+
+  double SumRate (uint8_t pathId)
+  {
+    return GetOliaSumRate (pathId);
+  }
+
+  double Rate (uint8_t pathId)
+  {
+    return m_subflows[pathId]->GetRate ();
+  }
+
+  Ptr<QuicSocketState> Tcb (uint8_t pathId)
+  {
+    return m_subflows[pathId]->m_tcb;
   }
 };
 
@@ -353,6 +371,71 @@ private:
   }
 };
 
+/// #48: increases and decreases below 1 byte per ACK add up.
+class OliaSmallChangeTestCase : public TestCase
+{
+public:
+  OliaSmallChangeTestCase () : TestCase ("OLIA: window changes below 1 byte per ACK add up")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<QuicSocketState> tcb = CreateObject<QuicSocketState> ();
+    tcb->m_segmentSize = 1000;
+    tcb->m_kMinimumWindow = 2000;
+    tcb->m_ssThresh = 2000;
+    tcb->m_lastRtt = MilliSeconds (100);
+    OliaOps ops;
+
+    // (10 segments / 0.1^2) / sumRate^2 * 1000 = 0.25 bytes per ACK
+    const double sumRate = std::sqrt (1000.0 * 1000 / 0.25);
+    tcb->m_cWnd = 10000;
+    for (uint32_t i = 0; i < 400; i++)
+      {
+        ops.Ack (tcb, 0, sumRate);
+      }
+    NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_cWnd.Get (), 10100, 1, "400 ACKs x 0.25 bytes");
+
+    // -0.0025 / 10 segments * 1000 = -0.25 bytes per ACK
+    tcb->m_cWnd = 10999;
+    for (uint32_t i = 0; i < 400; i++)
+      {
+        ops.Ack (tcb, -0.0025, 1e9);
+      }
+    NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_cWnd.Get (), 10899, 1, "400 ACKs x -0.25 bytes");
+  }
+};
+
+/// #48: a path that does not answer takes no part in the coupling.
+class OliaStalledPathTestCase : public TestCase
+{
+public:
+  OliaStalledPathTestCase () : TestCase ("OLIA: a path that does not answer does not hold back the others")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<OliaTestSocket> s = CreateObject<OliaTestSocket> ();
+    s->AddPath (3000, 12, 100000);
+    s->AddPath (300000, 45, 100000);
+    const double rate0 = s->Rate (0);
+    const double rate1 = s->Rate (1);
+    NS_TEST_ASSERT_MSG_EQ_TOL (s->SumRate (1), rate0 + rate1, 1e-6, "both paths answer");
+    s->Tcb (0)->m_rtoCount = 1;
+    NS_TEST_ASSERT_MSG_EQ_TOL (s->SumRate (1), rate1, 1e-6, "path 0 after an RTO");
+    NS_TEST_ASSERT_MSG_EQ (s->Alpha (1), 0.0, "no traffic is moved to path 0 after an RTO");
+    NS_TEST_ASSERT_MSG_EQ_TOL (s->SumRate (0), rate0 + rate1, 1e-6, "an ACK arrives on path 0: it counts");
+    s->Tcb (0)->m_rtoCount = 0;
+    s->Tcb (0)->m_pathFailed = true;
+    NS_TEST_ASSERT_MSG_EQ_TOL (s->SumRate (1), rate1, 1e-6, "path 0 failed");
+    NS_TEST_ASSERT_MSG_EQ (s->Alpha (1), 0.0, "no traffic is moved to failed path 0");
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -367,6 +450,8 @@ public:
     AddTestCase (new FailedPathTestCase, TestCase::QUICK);
     AddTestCase (new OliaAlphaTestCase, TestCase::QUICK);
     AddTestCase (new OliaDecreaseTestCase, TestCase::QUICK);
+    AddTestCase (new OliaSmallChangeTestCase, TestCase::QUICK);
+    AddTestCase (new OliaStalledPathTestCase, TestCase::QUICK);
   }
 };
 

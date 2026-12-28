@@ -495,7 +495,8 @@ QuicSocketState::QuicSocketState (const QuicSocketState &other)
       other.m_kDefaultInitialRtt),
     m_kMaxPacketsReceivedBeforeAckSend (other.m_kMaxPacketsReceivedBeforeAckSend),
     m_bytesBeforeLost1 (other.m_bytesBeforeLost1),
-    m_bytesBeforeLost2 (other.m_bytesBeforeLost2)
+    m_bytesBeforeLost2 (other.m_bytesBeforeLost2),
+    m_cWndFraction (other.m_cWndFraction)
 {
   m_lossDetectionAlarm.Cancel ();
 }
@@ -2533,11 +2534,7 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
           {
             m_subflows[pathId]->m_tcb->m_bytesBeforeLost2 += ackedBytes;
             double alpha = GetOliaAlpha(pathId);
-            double sum_rate = 0;
-            for (uint16_t pid = 0; pid < m_subflows.size(); pid++)
-            {
-              sum_rate += m_subflows[pid]->GetRate();
-            }
+            double sum_rate = GetOliaSumRate (pathId);
             // DynamicCast<QuicCongestionOps> (m_congestionControl)->OnAckReceived (m_subflows[pathId]->m_tcb, sub, ackedPackets, rs);
 
             DynamicCast<MpQuicCongestionOps> (m_congestionControl)->OnAckReceived (m_subflows[pathId]->m_tcb, sub, ackedPackets, rs, alpha, sum_rate);
@@ -3560,6 +3557,10 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
   double maxr = 0;
   for (uint8_t i = 0; i < m_subflows.size(); i++)
   {
+      if (!InOliaCoupling (i, pathId))
+      {
+        continue;
+      }
       if (m_subflows[i]->m_tcb->m_cWnd > maxCwnd)
       {
         maxCwnd = m_subflows[i]->m_tcb->m_cWnd;
@@ -3601,6 +3602,26 @@ QuicSocketBase::GetOliaAlpha(uint8_t pathId)
     return 0;
   }
 
+}
+
+bool
+QuicSocketBase::InOliaCoupling (uint8_t i, uint8_t pathId) const
+{
+  return i == pathId || (m_subflows[i]->m_tcb->m_rtoCount == 0 && !m_subflows[i]->m_tcb->m_pathFailed);
+}
+
+double
+QuicSocketBase::GetOliaSumRate (uint8_t pathId)
+{
+  double sum = 0;
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (InOliaCoupling (i, pathId))
+        {
+          sum += m_subflows[i]->GetRate ();
+        }
+    }
+  return sum;
 }
 
 uint32_t 
