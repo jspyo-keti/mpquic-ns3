@@ -2516,8 +2516,12 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
   // try to send more data
   SendPendingData (m_connected);
 
-  // Compute timers
-  SetReTxTimeout (pathId);
+  // Compute timers. Only for new information: restarting the alarm for an ACK that acknowledges nothing new
+  // postpones it for ever when such ACKs arrive more often than the alarm duration.
+  if (!ackedPackets.empty ())
+    {
+      SetReTxTimeout (pathId);
+    }
 }
 
 QuicTransportParameters
