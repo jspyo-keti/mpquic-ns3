@@ -264,6 +264,7 @@ public:
     s->m_flowId = m_subflows.size ();
     s->m_subflowState = MpQuicSubFlow::Active;
     SubflowInsert (s);
+    s->m_tcb->m_segmentSize = 1000;
     s->m_tcb->m_cWnd = cWnd;
     s->m_tcb->m_lastRtt = MicroSeconds (1000 * rttMs);
     s->m_tcb->m_bytesBeforeLost1 = bytesBetweenLosses;
