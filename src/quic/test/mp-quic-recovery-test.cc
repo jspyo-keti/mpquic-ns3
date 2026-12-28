@@ -154,6 +154,9 @@ private:
       }
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 8), 60000, 1e-3, "at most 60 s");
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 1000), 60000, 1e-3, "no overflow");
+    socket->m_tcb->m_pathFailed = true;                     // another path carries the data (#75)
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 8), 300, 1e-3, "probes of a failed path are not spread out");
+    socket->m_tcb->m_pathFailed = false;
     NS_TEST_ASSERT_MSG_EQ_TOL (socket->m_tcb->m_kTimeReorderingFraction, 1.125, 1e-9, "9/8");
     Simulator::Destroy ();
   }

@@ -1509,7 +1509,12 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
       alarmDuration = m_subflows[pathId]->m_tcb->m_smoothedRtt + 4 * m_subflows[pathId]->m_tcb->m_rttVar
                     + m_subflows[pathId]->m_tcb->m_maxAckDelay;
       alarmDuration = std::max (alarmDuration, m_subflows[pathId]->m_tcb->m_kMinRTOTimeout);
-      alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_rtoCount);
+      // A failed path is only probed, with one packet each time, while another path carries the data: no backoff,
+      // otherwise it is noticed late that the path works again.
+      if (!m_subflows[pathId]->m_tcb->m_pathFailed)
+        {
+          alarmDuration = Backoff (alarmDuration, m_subflows[pathId]->m_tcb->m_rtoCount);
+        }
       m_subflows[pathId]->m_tcb->m_alarmType = 3;
     }
   NS_LOG_INFO ("Schedule ReTxTimeout at time " << Simulator::Now ().GetSeconds () << " to expire at time " << (Simulator::Now () + alarmDuration).GetSeconds ());
