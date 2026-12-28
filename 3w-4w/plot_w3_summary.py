@@ -27,7 +27,7 @@ from plot_style import C, END_KO, SCENARIO_KO, use_korean_font  # noqa: E402
 from ratio_check import CC, wire_size  # noqa: E402
 
 PROFILES = ["wifi5g", "drone"]
-EVENTS = ["none", "ho_fade", "ho_blackout", "ho_mbb_emul"]
+EVENTS = ["none", "ho_fade", "ho_blackout", "ho_mbb", "ho_mbb_emul"]
 END_COLOR = {"completed": "#5aa469", "stalled timer_on": "#f0a030", "stalled timer_off": "#c0392b",
              "early_close": "#8e44ad", "time_limit": "#6c8ebf", "crashed": "k", "killed": "0.5"}
 

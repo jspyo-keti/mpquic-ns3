@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from kpi import REF_S, STALL_FRACTION, end_state, per_interval, windows  # noqa: E402
-from log_columns import read_timeseries  # noqa: E402
+from log_columns import read_events, read_timeseries  # noqa: E402
 from plot_style import C, END_KO, SCENARIO_KO, use_korean_font  # noqa: E402
 
 MIN_LABEL_S = 0.3        # shorter stalls are drawn without their length
@@ -120,7 +120,7 @@ def headline(run_dir, ts):
 def draw(run_dir, tmax, path):
     run_dir = Path(run_dir)
     full = read_timeseries(run_dir / "timeseries.csv")
-    ev = pd.read_csv(run_dir / "events.csv")
+    ev = read_events(run_dir / "events.csv")
     title, fct = headline(run_dir, full)
     tmax = min(tmax, full["time_s"].max())
     ts = full[full["time_s"] <= tmax + 1e-9]

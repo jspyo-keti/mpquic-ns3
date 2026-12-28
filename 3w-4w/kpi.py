@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from log_columns import LAYER_A, LAYER_B, interval, read_timeseries
+from log_columns import LAYER_A, LAYER_B, interval, read_events, read_timeseries
 from run_sweep import SCHEDULERS, parse_seeds
 
 STALL_FRACTION = 0.1
@@ -44,7 +44,7 @@ HOLD_S = 0.5
 REF_S = 1.0
 MIN_THR_S = 4.0
 AFTER_S = 4.0        # observation after the recovery
-MBB_BAD_S = 5.0      # ho_mbb_emul has no recovery: bad period and observation end 5 s after t_ev
+MBB_BAD_S = 5.0      # ho_mbb and ho_mbb_emul have no recovery: bad period and observation end 5 s after t_ev
 EVENT_LABELS = {"fade_stage0": "fade_recover", "blackout_cut": "blackout_recover", "mbb_p0_degrade": None}
 
 END_S = 5.0          # state at the end of a run is read from its last 5 s
@@ -186,7 +186,7 @@ def load_runs(run_dir):
 def read_raw(run_dir, r):
     raw = Path(run_dir) / "raw" / ("%s__%s__s%d" % (r["scenario"], r["scheduler"], r["seed"]))
     out = []
-    for name, read in (("timeseries.csv", read_timeseries), ("events.csv", pd.read_csv)):
+    for name, read in (("timeseries.csv", read_timeseries), ("events.csv", read_events)):
         p = raw / name
         try:
             out.append(read(p) if p.exists() else None)
