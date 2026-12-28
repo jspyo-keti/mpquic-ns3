@@ -24,7 +24,7 @@ from kpi import end_state, load_runs, per_interval, read_raw  # noqa: E402
 from log_columns import read_timeseries  # noqa: E402
 from plot_3panel import link_rows, spans, stall_limit  # noqa: E402
 from plot_style import C, END_KO, SCENARIO_KO, use_korean_font  # noqa: E402
-from ratio_check import CC, WIRE  # noqa: E402
+from ratio_check import CC, wire_size  # noqa: E402
 
 PROFILES = ["wifi5g", "drone"]
 EVENTS = ["none", "ho_fade", "ho_blackout", "ho_mbb_emul"]
@@ -41,7 +41,7 @@ def split_bytes(run_dir):
         ts = read_timeseries(Path(run_dir) / "raw" / ("%s__%s__s%d" % (r.scenario, r.scheduler, r.seed)) / "timeseries.csv")
         last = ts.groupby("path_id").last()
         total = last["tx_bytes_total"].sum()
-        a = np.minimum(last["sched_pkts_total"] * WIRE, last["tx_bytes_total"])
+        a = np.minimum(last["sched_pkts_total"] * wire_size(ts), last["tx_bytes_total"])
         o = last["tx_bytes_total"] - a
         n = last["sched_pkts_total"]
         rows.append(dict(profile=r.profile, cc=CC[int(arg["CcType"])], target=float(arg["ratio"].split(":")[0]), seed=r.seed,

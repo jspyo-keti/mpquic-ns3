@@ -10,7 +10,7 @@ Columns, P0 share in %:
   sent          IP bytes sent on P0 / on all paths (data direction)
   capacity      mean cwnd/RTT of P0 / sum over the paths = split if both windows were always full
   outside_pk    bytes on path k that the scheduler did not assign (probes, retransmissions, ACK-only
-                packets) in % of the bytes of path k, estimated with WIRE bytes per assigned packet
+                packets) in % of the bytes of path k, estimated with wire_size() bytes per assigned packet
   thr           application bytes / time of the last received byte (Layer B avg_thr_mbps divides an incomplete
                 run by maxSimTime instead)
 """
@@ -27,8 +27,14 @@ import pandas as pd  # noqa: E402
 from log_columns import read_timeseries  # noqa: E402
 from plot_style import use_korean_font  # noqa: E402
 
-WIRE = 1520   # IP bytes of one full data packet as FlowMonitor counts it (before fragmentation)
+WIRE = 1450        # IP bytes of one full data packet as FlowMonitor counts it: 1400 B + headers
+WIRE_1460 = 1520   # the same for runs before issue #49 (1460 B packets, with an MP_ACK, before fragmentation)
 CC = {0: "NewReno", 1: "OLIA"}
+
+
+def wire_size(ts):
+    """Full data packet of one run (IP bytes). The smallest window is 2 packets: 2920 B in runs with 1460 B packets."""
+    return WIRE_1460 if ts.cwnd_bytes[ts.cwnd_bytes > 0].min() == 2 * 1460 else WIRE
 
 
 def share(a, b):
@@ -42,13 +48,14 @@ def run_metrics(ts):
     out = {"assigned": share(last[0].sched_pkts_total, last[1].sched_pkts_total),
            "sent": share(last[0].tx_bytes_total, last[1].tx_bytes_total)}
     rate = {}
+    wire = wire_size(ts)
     for k, g in p.items():
         r = g[g.rtt_last_ms > 0]
         rate[k] = (r.cwnd_bytes * 8 / r.rtt_last_ms / 1000).mean()          # Mb/s
         out["cwnd_p%d_KB" % k] = g.cwnd_bytes.median() / 1000
         out["rtt_p%d_ms" % k] = r.rtt_last_ms.median()
         tx = last[k].tx_bytes_total
-        out["outside_p%d" % k] = 100.0 * max(0.0, tx - WIRE * last[k].sched_pkts_total) / tx if tx else np.nan
+        out["outside_p%d" % k] = 100.0 * max(0.0, tx - wire * last[k].sched_pkts_total) / tx if tx else np.nan
     out["capacity"] = share(rate[0], rate[1])
     return out
 
