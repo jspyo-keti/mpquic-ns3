@@ -157,6 +157,39 @@ private:
   }
 };
 
+/// #43: a lost packet is found although the largest acknowledged number belongs to an ACK-only packet.
+class LossByNumberTestCase : public TestCase
+{
+public:
+  LossByNumberTestCase () : TestCase ("Loss detection when the largest acknowledged packet was ACK-only")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    // data in packets 1, 2, 3; packets 4 to 7 were ACK-only; packet 2 is lost
+    NS_TEST_ASSERT_MSG_EQ (Lost (3), 0, "3 - 2 is below the reordering threshold");
+    NS_TEST_ASSERT_MSG_EQ (Lost (4), 0, "4 - 2 is below the reordering threshold");
+    NS_TEST_ASSERT_MSG_EQ (Lost (5), 1, "5 - 2 reaches the reordering threshold");
+    NS_TEST_ASSERT_MSG_EQ (Lost (7), 1, "7 - 2 is above the reordering threshold");
+  }
+
+  uint32_t Lost (uint32_t largest)
+  {
+    Ptr<QuicSocketTxBuffer> buf = CreateObject<QuicSocketTxBuffer> ();
+    buf->SetScheduler (CreateObject<QuicSocketTxPFifoScheduler> ());
+    for (uint32_t n = 1; n <= 3; n++)
+      {
+        buf->Add (StreamFrame (1, 1000 * (n - 1), 1000));
+        buf->NextSequence (1400, SequenceNumber32 (n), 0);
+      }
+    // received: largest..3 and 1
+    buf->OnAckUpdate (CreateObject<QuicSocketState> (), largest, std::vector<uint32_t> {1}, std::vector<uint32_t> {2}, 0);
+    return buf->DetectLostPackets (0).size ();
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -167,6 +200,7 @@ public:
     AddTestCase (new RttEstimateTestCase<QuicCongestionOps> ("NewReno"), TestCase::QUICK);
     AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
     AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
+    AddTestCase (new LossByNumberTestCase, TestCase::QUICK);
   }
 };
 
