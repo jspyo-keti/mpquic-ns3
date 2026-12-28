@@ -129,6 +129,10 @@ main (int argc, char *argv[])
   int mrate = 52428800;
   int mselect = 3;
 
+  // QUIC packets of 1400 B plus headers fit in the 1500 B MTU: no IP fragments (issue #49).
+  // Before Parse, so that --ns3::QuicSocketBase::MaxPacketSize still overrides it.
+  Config::SetDefault ("ns3::QuicSocketBase::MaxPacketSize", UintegerValue (1400));
+
   CommandLine cmd;
   cmd.AddValue ("profile", "link profile: wifi5g | drone", profile);
   cmd.AddValue ("scenario", "scenario: none | ho_fade | ho_blackout | ho_mbb_emul | ho_long", scenario);
