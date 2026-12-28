@@ -991,6 +991,7 @@ protected:
   void OnReceivedPathResponseFrame (QuicSubheader &sub);
   
   double GetOliaAlpha(uint8_t pathId);
+  double GetOliaSumRate (uint8_t pathId);           //!< Sum of the rates of the paths in the OLIA coupling
   
   void UpdateReward (uint32_t oldValue, uint32_t newValue);
   int m_appCloseSentListNoEmpty {0};   //!< lab fix: was uninitialized (upstream issue #6)
