@@ -85,7 +85,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 
 - `baseline-handover.csv`의 `end_type`, `end_detail`은 실행이 어떻게 끝났는지다. 아래 "종료 유형" 참고.
 - 한 행은 경로 하나의 구간 `(t - 0.1, t]`이다. `tx_bytes`, `rx_bytes`, `loss_pkts`, `retrans_pkts`는 **그 구간의 값**이다. 누적값은 뒤쪽 진단 열에 `_total`로 있다.
-- `srtt_ms`는 RTT 표본의 EWMA다. 코드가 쓰는 값(정수 나눗셈 버그)은 `srtt_code_ms`에 따로 있다.
+- `srtt_ms`는 시뮬레이터가 쓰는 SRTT다. 2026-12-28 이전 결과에서는 따로 계산한 EWMA이며, 같은 RTT가 반복되면 갱신되지 않아 실제보다 크거나 작을 수 있다(시뮬레이터 값은 `srtt_code_ms`).
 - `loss_pkts`는 데이터 방향의 링크 손실·단절과 큐 드롭을 IP 패킷 단위로 센다. `retrans_pkts`는 QUIC 패킷 단위라 둘이 같지 않을 수 있다.
 - `actual_ratio`는 그 구간의 송신 바이트 중 이 경로의 비율이며 모든 스케줄러에서 기록한다. `target_ratio`는 목표가 있는 FixedRatio만 값이 있고 나머지는 빈칸이다.
 - `trigger_event`는 이벤트가 작용하기 시작한 구간에 한 번만 적는다(2.0 s 이벤트는 `time_s` 2.1 행).
@@ -117,7 +117,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
 - `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색), 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 라우터 송신을 간격마다 하나씩 골라 `netsim-tx.csv`에 쓴다(화면에는 그리지 않음). Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
-- 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`(같은 폴더의 `netsim-tx.csv`를 읽음)으로 후처리한 JSON을 연다(데이터=경로 색, ACK=같은 경로의 연한 색(P0 연한 파랑, P1 연한 빨강), 단절 중=검정, 시간은 늘린 값).
+- 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`(같은 폴더의 `netsim-tx.csv`를 읽음)으로 후처리한 JSON을 연다(데이터=경로 색, ACK=같은 경로의 연한 색(P0 연한 파랑, P1 연한 빨강), 단절 중 잃은 패킷: 데이터=검정, ACK 방향=연한 검정, 시간은 늘린 값).
 - sweep에서는 `run_sweep.py --viz`를 붙이면 실행마다 `netsim.json`, `netsim_pkts.json`(패킷 비행 포함), `netsim-tx.csv`, `anim.xml`(앱 시각 `hoStart`-0.5 ~ `hoStart`+`hoDur`+1.5 s)을 `raw/<실행>/`에 같이 보관한다. 결과 폴더 이름 끝에 `+viz`가 붙는다. `--viz` 없이 돌린 폴더에는 이어서 쓸 수 없다. 예: `python3 run_sweep.py --group w3-check --seeds 1 --viz`.
 - 시각화는 결과에 영향을 주지 않는다. 다만 일부 조건은 시각화와 상관없이 같은 seed로도 결과가 조금 달라진다(`docs/handover-code-check-bug.md` 12번). 자세한 내용은 `CHANGES.md`.
 

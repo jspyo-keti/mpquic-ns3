@@ -14,7 +14,8 @@ and writes a new JSON. The simulation is not touched, so results stay exactly th
 
 Timing is stylized: bottleneck hop = (propagation delay + 1500 B serialization) x --scale,
 access hop = --access s. Relative path delays are kept; arrival times are not the real
-ones. Tokens are black while the path is cut (the packet is lost).
+ones. While the path is cut the packets are lost: black = data direction, light black = ACK
+direction.
 
 Usage:
   python3 netsim_packets.py ho_fade.json --events events.csv --summary summary.csv \
@@ -26,7 +27,8 @@ import csv
 import json
 import os
 
-BLACK = {"red": 0, "green": 0, "blue": 0}
+BLACK = {"red": 0, "green": 0, "blue": 0}             # lost on the cut path, data direction
+LIGHT_BLACK = {"red": 85, "green": 85, "blue": 85}    # lost on the cut path, ACK direction
 GRAY = {"red": 128, "green": 128, "blue": 128}
 PARK = {"x": 50.0, "y": 35.0, "z": -20.0}   # below the ground plane
 POOL = 64          # tokens at least; more are added if more packets are in the air at the same time
@@ -136,7 +138,10 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
         busy_until[nxt] = samples[-1][0] + 1e-8     # parked 1 ns after the last point
         nxt = (nxt + 1) % len(busy_until)
         path_color = PATH_COLORS[k % len(PATH_COLORS)]
-        color = BLACK if st[3] else (e.get("color", path_color) if data else light(path_color))
+        if st[3]:
+            color = BLACK if data else LIGHT_BLACK
+        else:
+            color = e.get("color", path_color) if data else light(path_color)
         ns = int(round(t * 1e9))
         new_events.append({"color": color, "color-type": "base", "id": tok, "nanoseconds": ns,
                            "type": "node-color"})
