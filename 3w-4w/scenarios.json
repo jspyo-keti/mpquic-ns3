@@ -11,7 +11,7 @@
     "hoStart: 2.0 for ho_fade/ho_blackout/ho_mbb_emul, 5.0 for ho_long (program defaults, written out here). none has no event.",
     "BLambda 200 / BVar 0 (BLEST/ECF scheduler parameters) are the week 1-2 defaults; they are program arguments of",
     "mpquic-sched-lab (--BLambda, --BVar) and run_sweep.py passes them on every run, like week 1-2.",
-    "Groups: w3-check = {wifi5g, drone} x {none, ho_fade, ho_blackout, ho_mbb_emul}; w3-sens = ho_blackout x hoDur {0.5, 2.0, 4.0}",
+    "Groups: w3-check = {wifi5g, drone} x {none, ho_fade, ho_blackout, ho_mbb_emul}; w3-mbb = {wifi5g, drone} x ho_mbb (real path open/close); w3-sens = ho_blackout x hoDur {0.5, 2.0, 4.0}",
     "x {wifi5g, drone}; w3-ratio = {wifi5g, drone} x none x 5 target ratios, run with --schedulers FixedRatio; w3-ratio-ho = target ratio switched at the event times; w4-main and w4-long are placeholders, filled after the seminar. Schedulers: the 7 of week 1-2 (run_sweep.py)."
   ],
   "defaults": {
@@ -34,6 +34,10 @@
       "drone_ho_fade",
       "drone_ho_blackout",
       "drone_ho_mbb_emul"
+    ],
+    "w3-mbb": [
+      "wifi5g_ho_mbb",
+      "drone_ho_mbb"
     ],
     "w3-sens": [
       "wifi5g_ho_blackout_d0.5",
@@ -98,6 +102,14 @@
         "hoStart": 2.0
       }
     },
+    "ho_mbb": {
+      "desc": "H3 MBB with real paths: P0 only from 0 s, the client opens P1 at hoStart (PATH_CHALLENGE), P0 to last ho_fade step at hoStart+hoDur, the client closes P0 at hoStart+hoDur+1 (PATH_ABANDON, no recovery) (profile from defaults or --set profile=...)",
+      "desc_ko": "H3 MBB(지시서): 0 s부터 P0 단독, 2.0 s에 P1 추가(VALIDATING→ACTIVE), 4.0 s에 P0 급열화, 5.0 s에 P0 제거(PATH_ABANDON→CLOSED, 복구 없음)",
+      "params": {
+        "scenario": "ho_mbb",
+        "hoStart": 2.0
+      }
+    },
     "ho_long": {
       "desc": "H4 long transfer: P0 ho_fade step 2 at hoStart, cut at hoStart+10, step 2 again at hoStart+10+hoDur, P1 shield (wifi5g 2.5 Mbps/72 ms/6% loss, drone 2 Mbps/90 ms/6%; degraded, not a cut) + P0 normal at hoStart+20 (week 4) (profile from defaults or --set profile=...)",
       "desc_ko": "H4 장시간 전송(4주차): 5 s에 P0 열화, 15 s에 P0 단절, 17 s에 열화 상태로 다시 연결, 25 s에 P0 정상 복귀와 동시에 P1이 차폐로 열화(단절 아님)",
@@ -130,6 +142,14 @@
         "profile": "wifi5g"
       }
     },
+    "wifi5g_ho_mbb": {
+      "base": "ho_mbb",
+      "desc": "wifi5g: ho_mbb",
+      "desc_ko": "wifi5g(정상: P0 Wi-Fi 25 Mbps·5 ms, P1 5G 15 Mbps·20 ms) + ho_mbb: P1을 새로 열고(2.0 s) P0를 1 Mbps로 낮춘 뒤(4.0 s) P0를 닫음(5.0 s)",
+      "params": {
+        "profile": "wifi5g"
+      }
+    },
     "wifi5g_ho_mbb_emul": {
       "base": "ho_mbb_emul",
       "desc": "wifi5g: ho_mbb_emul",
@@ -158,6 +178,14 @@
       "base": "ho_blackout",
       "desc": "drone: ho_blackout",
       "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + ho_blackout: P0가 2.0~4.0 s 완전 단절",
+      "params": {
+        "profile": "drone"
+      }
+    },
+    "drone_ho_mbb": {
+      "base": "ho_mbb",
+      "desc": "drone: ho_mbb",
+      "desc_ko": "drone(정상: P0 실내 Wi-Fi/메시 20 Mbps·6 ms, P1 실외 5G/중계 12 Mbps·25 ms) + ho_mbb: P1을 새로 열고(2.0 s) P0를 0.5 Mbps로 낮춘 뒤(4.0 s) P0를 닫음(5.0 s)",
       "params": {
         "profile": "drone"
       }

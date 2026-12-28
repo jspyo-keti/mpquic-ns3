@@ -285,6 +285,15 @@ VisualLinkState (uint32_t k, bool cut, const std::string &logLine)
 }
 
 void
+VisualPathOpen (uint32_t k, bool open)
+{
+  if (k < g_nsLinks.size ())
+    {
+      g_nsLinks[k]->SetColor (open ? g_nsPathColor[k] : netsimulyzer::GRAY_50);
+    }
+}
+
+void
 NetsimSetup (Ptr<netsimulyzer::Orchestrator> nsOrch, Ptr<Node> cli, Ptr<Node> srv,
              const std::vector<PathLinks> &paths, Ptr<Application> sinkApp, double netsimInterval,
              double stopTime, const std::string &outPrefix)

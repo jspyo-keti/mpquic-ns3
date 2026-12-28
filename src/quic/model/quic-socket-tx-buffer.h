@@ -260,9 +260,10 @@ public:
    * and add this packet to the sent list
    *
    * \param seq the sequence number of the packet
+   * \param pathId the path that sends the packet
    * \return a smart pointer to the packet, 0 if there are no packets from stream 0
    */
-  Ptr<Packet> NextStream0Sequence (const SequenceNumber32 seq);
+  Ptr<Packet> NextStream0Sequence (const SequenceNumber32 seq, uint8_t pathId = 0);
 
   /**
    * \brief Reset the sent list

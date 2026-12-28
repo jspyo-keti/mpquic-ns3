@@ -303,7 +303,7 @@ bool QuicSocketTxBuffer::Add (Ptr<Packet> p)
 }
 
 Ptr<Packet> QuicSocketTxBuffer::NextStream0Sequence (
-  const SequenceNumber32 seq)
+  const SequenceNumber32 seq, uint8_t pathId)
 {
   NS_LOG_FUNCTION (this << seq);
 
@@ -319,8 +319,8 @@ Ptr<Packet> QuicSocketTxBuffer::NextStream0Sequence (
       outItem->m_isStream0 = (*it)->m_isStream0;
       m_streamZeroList.erase (it);
       m_streamZeroSize -= currentPacket->GetSize ();
-      m_subflowSentList[0].insert (m_subflowSentList[0].end (), outItem);  //only use path 0 to deal with stream 0
-      m_sentSizeList[0] += outItem->m_packet->GetSize ();
+      m_subflowSentList[pathId].insert (m_subflowSentList[pathId].end (), outItem);
+      m_sentSizeList[pathId] += outItem->m_packet->GetSize ();
       --m_numFrameStream0InBuffer;
       Ptr<Packet> toRet = outItem->m_packet->Copy ();     // the caller adds an ACK; keep it out of the stored packet
       return toRet;
@@ -645,7 +645,7 @@ void QuicSocketTxBuffer::KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool
   NS_LOG_FUNCTION (this << seq << (int) pathId << requeue);
   for (const auto &item : m_subflowSentList[pathId])
     {
-      if (item->m_packetNumber != seq || item->m_isStream0)     // stream 0 is only sent on path 0
+      if (item->m_packetNumber != seq)
         {
           continue;
         }
@@ -654,10 +654,20 @@ void QuicSocketTxBuffer::KeepAsProbe (SequenceNumber32 seq, uint8_t pathId, bool
         {
           Ptr<QuicSocketTxItem> copy = CreateObject<QuicSocketTxItem> ();
           copy->m_isStream = item->m_isStream;
+          copy->m_isStream0 = item->m_isStream0;
           copy->m_packet = Create<Packet> ();
           QuicSocketTxItem::MergeItems (*copy, *item);
           copy->m_retrans = true;
-          m_scheduler->Add (copy, true);
+          if (copy->m_isStream0)
+            {
+              m_streamZeroList.insert (m_streamZeroList.begin (), copy);
+              m_streamZeroSize += copy->m_packet->GetSize ();
+              m_numFrameStream0InBuffer++;
+            }
+          else
+            {
+              m_scheduler->Add (copy, true);
+            }
         }
       return;
     }
