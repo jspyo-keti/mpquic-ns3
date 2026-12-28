@@ -289,6 +289,22 @@ public:
    */
   uint32_t Retransmission (SequenceNumber32 packetNumber, uint8_t pathId);
 
+  /**
+   * \brief Put the oldest unacknowledged packet of a path back in the list of data to send
+   * (for a probe; it does not count as a loss for the congestion control)
+   *
+   * \param packetNumber the next packet number
+   * \param pathId the path
+   * \return the size of the data put back, 0 if everything is acknowledged
+   */
+  uint32_t RequeueOldest (SequenceNumber32 packetNumber, uint8_t pathId);
+
+  /**
+   * \param pathId the path
+   * \return true if a packet sent on the path has not been acknowledged
+   */
+  bool HasUnacked (uint8_t pathId) const;
+
   // /**
   //  * Set the TcpSocketState (tcb)
   //  * \param The TcpSocketState object

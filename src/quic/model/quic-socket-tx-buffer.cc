@@ -612,6 +612,36 @@ uint32_t QuicSocketTxBuffer::Retransmission (SequenceNumber32 packetNumber, uint
   return toRetx;
 }
 
+uint32_t QuicSocketTxBuffer::RequeueOldest (SequenceNumber32 packetNumber, uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  for (const auto &item : m_subflowSentList[pathId])
+    {
+      if (!item->m_sacked)
+        {
+          item->m_lost = true;
+          return Retransmission (packetNumber, pathId);
+        }
+    }
+  return 0;
+}
+
+bool QuicSocketTxBuffer::HasUnacked (uint8_t pathId) const
+{
+  if (pathId >= m_subflowSentList.size ())
+    {
+      return false;
+    }
+  for (const auto &item : m_subflowSentList[pathId])
+    {
+      if (!item->m_sacked)
+        {
+          return true;
+        }
+    }
+  return false;
+}
+
 std::vector<Ptr<QuicSocketTxItem> > QuicSocketTxBuffer::DetectLostPackets (uint8_t pathId)
 {
   NS_LOG_FUNCTION (this);

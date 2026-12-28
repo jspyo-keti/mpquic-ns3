@@ -723,6 +723,13 @@ protected:
   void ReTxTimeout (uint8_t pathId);
 
   /**
+   * \brief Send one TLP or RTO probe: a packet with data, not limited by the congestion window
+   *
+   * \param pathId the path
+   */
+  void SendProbe (uint8_t pathId);
+
+  /**
    * \brief Handle retransmission after loss
    */
   void DoRetransmit (std::vector<Ptr<QuicSocketTxItem> > lostPackets, uint8_t pathId);
