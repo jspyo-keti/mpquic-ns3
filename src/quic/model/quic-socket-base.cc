@@ -229,6 +229,12 @@ QuicSocketBase::GetTypeId (void)
     //                PointerValue (),
     //                MakePointerAccessor (&QuicSocketBase::m_tcb),
     //                MakePointerChecker<QuicSocketState> ())
+    .AddAttribute ("PathFailover",
+                   "Send the unacknowledged data of a path on another path after its first RTO, and use the path "
+                   "again when a probe is acknowledged",
+                   BooleanValue (true),
+                   MakeBooleanAccessor (&QuicSocketBase::m_pathFailover),
+                   MakeBooleanChecker ())
     .AddAttribute ("EnableMultipath",
                    "When true, multipath is supported",
                    BooleanValue (false),
@@ -615,6 +621,7 @@ QuicSocketBase::QuicSocketBase (const QuicSocketBase& sock)   // Copy constructo
     m_txTrace (sock.m_txTrace),
     m_rxTrace (sock.m_rxTrace),
     m_enableMultipath(sock.m_enableMultipath),
+    m_pathFailover(sock.m_pathFailover),
     m_ccType (sock.m_ccType),
     m_pathManager(sock.m_pathManager),
     m_scheduler (sock.m_scheduler),
@@ -1599,6 +1606,11 @@ QuicSocketBase::ReTxTimeout (uint8_t pathId)
       // RTO. Send two new data packets, do not retransmit - IETF Draft QUIC Recovery, Sec. 4.3.3
       NS_LOG_INFO ("RTO triggered");
       m_subflows[pathId]->m_tcb->m_rtoCount++;
+      if (m_pathFailover && m_socketState == OPEN && HasOtherPath (pathId))
+        {
+          FailOver (pathId);
+          return;
+        }
       SendProbe (pathId);
       SendProbe (pathId);
       SetReTxTimeout (pathId);
@@ -1624,6 +1636,74 @@ QuicSocketBase::SendProbe (uint8_t pathId)
   // cancel pacing to send packet immediately
   m_pacingTimer.Cancel ();
   SendDataPacket (next, size, m_connected, pathId);
+}
+
+bool
+QuicSocketBase::HasOtherPath (uint8_t pathId) const
+{
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (i != pathId && m_subflows[i]->m_subflowState == MpQuicSubFlow::Active && !m_subflows[i]->m_tcb->m_pathFailed)
+        {
+          return true;
+        }
+    }
+  return false;
+}
+
+void
+QuicSocketBase::FailOver (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  Ptr<QuicSocketState> tcb = m_subflows[pathId]->m_tcb;
+
+  if (!tcb->m_pathFailed)
+    {
+      NS_LOG_INFO ("Path " << (int) pathId << " failed, its unacknowledged data goes to another path");
+      tcb->m_pathFailed = true;     // no longer in GetActiveSubflows: the scheduler does not see it
+      m_txBuffer->ResetSentList (pathId, 0);
+      std::vector<Ptr<QuicSocketTxItem> > lostPackets = m_txBuffer->DetectLostPackets (pathId);
+      if (!lostPackets.empty ())
+        {
+          if (m_quicCongestionControlLegacy)
+            {
+              tcb->m_ssThresh = m_congestionControl->GetSsThresh (tcb, BytesInFlight (pathId));
+            }
+          else
+            {
+              DynamicCast<QuicCongestionOps> (m_congestionControl)->OnPacketsLost (tcb, lostPackets);
+            }
+          m_txBuffer->Retransmission (tcb->m_nextTxSequence, pathId);     // into the common queue
+        }
+      tcb->m_cWnd = tcb->m_kMinimumWindow;     // the path starts again from here when it comes back
+    }
+
+  // Probe the path with a copy, so that no data waits for it. With an empty queue the last probe is repeated.
+  const bool repeat = m_txBuffer->AppSize () == 0;
+  SequenceNumber32 next = ++tcb->m_nextTxSequence;
+  if (repeat)
+    {
+      m_txBuffer->RequeueOldest (next, pathId);
+    }
+  else
+    {
+      m_txBuffer->DropProbes (pathId);
+    }
+  m_pacingTimer.Cancel ();
+  SendDataPacket (next, GetSegSize (), m_connected, pathId);
+  m_txBuffer->KeepAsProbe (next, pathId, !repeat);
+
+  SendPendingData (m_connected);
+
+  // SendPendingData sends full packets only: a path that was idle needs its timer for the rest
+  for (uint8_t i = 0; i < m_subflows.size (); i++)
+    {
+      if (i != pathId && !m_subflows[i]->m_tcb->m_pathFailed && !m_subflows[i]->m_tcb->m_lossDetectionAlarm.IsRunning ())
+        {
+          SetReTxTimeout (i);
+        }
+    }
+  SetReTxTimeout (pathId);
 }
 
 uint32_t
@@ -2345,6 +2425,13 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
 
   // Count newly acked bytes
   uint32_t ackedBytes = previousWindow - m_txBuffer->BytesInFlight (pathId);
+
+  if (m_subflows[pathId]->m_tcb->m_pathFailed && !ackedPackets.empty ())
+    {
+      NS_LOG_INFO ("Path " << (int) pathId << " answers again");
+      m_subflows[pathId]->m_tcb->m_pathFailed = false;
+      m_txBuffer->DropProbes (pathId);
+    }
 
   m_txBuffer->GenerateRateSample (m_subflows[pathId]->m_tcb);
   rs->m_packetLoss = std::abs ((int) lostOut - (int) m_txBuffer->GetLost (pathId));
@@ -3450,7 +3537,7 @@ QuicSocketBase::GetActiveSubflows()
   std::vector<Ptr<MpQuicSubFlow>> sflows;
   for (uint16_t i = 0; i < m_subflows.size(); i++)
   {
-    if (m_subflows[i]->m_subflowState == MpQuicSubFlow::Active){
+    if (m_subflows[i]->m_subflowState == MpQuicSubFlow::Active && !m_subflows[i]->m_tcb->m_pathFailed){
       sflows.insert(sflows.end(), m_subflows[i]);
     }
   }
