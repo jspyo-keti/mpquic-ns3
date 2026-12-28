@@ -495,7 +495,8 @@ QuicSocketState::QuicSocketState (const QuicSocketState &other)
       other.m_kDefaultInitialRtt),
     m_kMaxPacketsReceivedBeforeAckSend (other.m_kMaxPacketsReceivedBeforeAckSend),
     m_bytesBeforeLost1 (other.m_bytesBeforeLost1),
-    m_bytesBeforeLost2 (other.m_bytesBeforeLost2)
+    m_bytesBeforeLost2 (other.m_bytesBeforeLost2),
+    m_cWndFraction (other.m_cWndFraction)
 {
   m_lossDetectionAlarm.Cancel ();
 }
