@@ -1353,10 +1353,15 @@ QuicSocketBase::SendDataPacket (SequenceNumber32 packetNumber, uint32_t maxSize,
   bool isAckOnly = ((sz == 0) & (withAck));
 
 
-  if (withAck && !m_subflows[pathId]->m_receivedPacketNumbers.empty ())
+  // Add an ACK only if packets arrived since the last one. It replaces the ACK that is waiting to be sent.
+  if (withAck && m_subflows[pathId]->m_numPacketsReceivedSinceLastAckSent > 0
+      && !m_subflows[pathId]->m_receivedPacketNumbers.empty ())
     {
       p->AddAtEnd (OnSendingAckFrame (pathId));
-
+      m_subflows[pathId]->m_delAckEvent.Cancel ();
+      m_subflows[pathId]->m_sendAckEvent.Cancel ();
+      m_subflows[pathId]->m_queue_ack = false;
+      m_subflows[pathId]->m_numPacketsReceivedSinceLastAckSent = 0;
     }
 
 

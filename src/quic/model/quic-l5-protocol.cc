@@ -256,7 +256,7 @@ QuicL5Protocol::DispatchRecv (Ptr<Packet> data, Address &address)
       QuicSubheader sub = elem.second;
 
       // check if this is an ack frame
-      if (!sub.IsAck ())
+      if (!sub.IsAck () && !sub.IsMpAck ())
         {
           onlyAckFrames = false;
         }
