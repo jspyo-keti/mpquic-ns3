@@ -39,6 +39,28 @@ class NetsimPacketsTest(unittest.TestCase):
         self.assertEqual(len(doc["nodes"]), 6 + nsp.POOL)
 
 
+    def test_token_is_not_reused_while_flying(self):
+        # more packets in the air than POOL: P0 is slow (2.9 s per hop), then P1 starts
+        doc = {"configuration": {"max-time": 0}, "nodes": [], "events": []}
+        for i, (x, y) in enumerate([(0, 50), (100, 50), (30, 20), (70, 20), (30, 80), (70, 80)]):
+            doc["nodes"].append({"id": i, "position": {"x": x, "y": y, "z": 0}})
+        states = {0: [(0.0, 0.5, 120, False)], 1: [(0.0, 12, 25, False)]}
+        tx = [{"type": "node-transmit", "id": 2 if i < 80 else 4, "nanoseconds": 1_000_000_000 + i * 10_000_000}
+              for i in range(120)]
+        self.assertEqual(nsp.add_tokens(doc, states, t_comm=1.0, tx=tx), 120)
+        color, seen = {}, set()
+        for e in doc["events"]:
+            if e["type"] == "node-color":
+                color[e["id"]] = e["color"]
+            elif e["z"] > 0 and 30 < e["x"] < 70:
+                path = 0 if e["y"] == 20 else 1
+                seen.add(path)
+                self.assertEqual(color[e["id"]], nsp.PATH_COLORS[path])
+        self.assertEqual(seen, {0, 1})
+        ids = [n["id"] for n in doc["nodes"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(set(color) <= set(ids))
+
     def test_load_tx_csv(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:

@@ -2987,3 +2987,13 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `3w-4w/ratio_check.py`, `plot_w3_summary.py` | `WIRE = 1520` 고정 | `wire_size (ts)`: cwnd 최소값이 2,920 B면 1,520, 아니면 1,450 |
 
 이유와 비교 결과: `docs/fix/49-packet-size.md`
+
+## NetSimulyzer 패킷 점이 다른 경로 색으로 보임 (브랜치 fix/netsim-tokens)
+
+| 파일 | before | after |
+|---|---|---|
+| `netsim_packets.py` | 점 64개를 돌려 씀. 모두 날아가는 중이면 날아가던 점을 다시 써서, 원래 경로 위에서 새 패킷의 색으로 보임 | 날아가는 점은 다시 쓰지 않고, 모자라면 점을 더 만듦 |
+| `tests/test_netsim_packets.py` | - | 동시에 64개가 넘을 때 점의 색과 경로가 맞는지 시험 |
+
+- 지연이 큰 `ho_mbb_emul`에서만 나타났다(seed 1 결과 56개 중 14개). 표시만 틀렸고 시뮬레이션 결과는 맞다.
+- `20261228_w3_handover_seed1+viz`의 `netsim_pkts.json` 56개를 새로 만들었다.

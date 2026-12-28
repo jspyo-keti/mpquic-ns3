@@ -29,7 +29,7 @@ import os
 BLACK = {"red": 0, "green": 0, "blue": 0}
 GRAY = {"red": 128, "green": 128, "blue": 128}
 PARK = {"x": 50.0, "y": 35.0, "z": -20.0}   # below the ground plane
-POOL = 64
+POOL = 64          # tokens at least; more are added if more packets are in the air at the same time
 TOKEN_Z = 3.0
 PKT_BYTES = 1500
 # NetSimulyzer BLUE, RED, GREEN, ORANGE, PURPLE (color-palette.h): path colors of --netsim
@@ -102,14 +102,6 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
     pos = {i: (n["position"]["x"], n["position"]["y"]) for i, n in nodes.items()}
     n_paths = len(states)
     first_id = max(nodes) + 1
-    for i in range(POOL):
-        doc["nodes"].append({
-            "base-color": GRAY, "id": first_id + i, "label-enabled": False,
-            "model": "models/simple/sphere.obj", "name": "pkt%d" % i,
-            "offset": {"x": 0.0, "y": 0.0, "z": 0.0}, "orientation": {"x": 0.0, "y": 0.0, "z": 0.0},
-            "position": dict(PARK), "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
-            "target-scale": {"height": 2.0, "keep-ratio": True},
-            "trail-color": GRAY, "trail-enabled": False, "type": "node", "visible": True})
 
     new_events = []
     busy_until = [0.0] * POOL
@@ -131,14 +123,18 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
         a, b = 2 + 2 * k, 3 + 2 * k
         pts = [pos[a], pos[b], pos[1]] if data else [pos[b], pos[a], pos[0]]
         samples = flight(pts, t, [d1, access], step)
-        # pick a free token (round robin); reuse the oldest if all are flying
-        for _ in range(POOL):
-            if busy_until[nxt] <= t:
+        # pick a free token (round robin). If all are flying add one: a token taken over in flight would
+        # keep moving on its old path in the color of the new one.
+        for _ in range(len(busy_until)):
+            if busy_until[nxt] < t:
                 break
-            nxt = (nxt + 1) % POOL
+            nxt = (nxt + 1) % len(busy_until)
+        else:
+            nxt = len(busy_until)
+            busy_until.append(0.0)
         tok = first_id + nxt
-        busy_until[nxt] = samples[-1][0]
-        nxt = (nxt + 1) % POOL
+        busy_until[nxt] = samples[-1][0] + 1e-8     # parked 1 ns after the last point
+        nxt = (nxt + 1) % len(busy_until)
         path_color = PATH_COLORS[k % len(PATH_COLORS)]
         color = BLACK if st[3] else (e.get("color", path_color) if data else light(path_color))
         ns = int(round(t * 1e9))
@@ -150,6 +146,15 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
         new_events.append({"id": tok, "nanoseconds": int(round(samples[-1][0] * 1e9)) + 1,
                            "type": "node-position", **PARK})
         launched += 1
+
+    for i in range(len(busy_until)):
+        doc["nodes"].append({
+            "base-color": GRAY, "id": first_id + i, "label-enabled": False,
+            "model": "models/simple/sphere.obj", "name": "pkt%d" % i,
+            "offset": {"x": 0.0, "y": 0.0, "z": 0.0}, "orientation": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "position": dict(PARK), "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+            "target-scale": {"height": 2.0, "keep-ratio": True},
+            "trail-color": GRAY, "trail-enabled": False, "type": "node", "visible": True})
 
     # merge, keeping the original order for equal times (stable sort)
     allev = doc["events"] + new_events
