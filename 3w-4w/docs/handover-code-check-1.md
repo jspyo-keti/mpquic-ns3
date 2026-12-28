@@ -25,7 +25,7 @@
 - 경로를 추가하는 함수(`CreateNewSubflows`)는 protected이고 HANDSHAKE 받을 때 한 번만 불린다. 실행 중에 경로를 추가하는 공개 함수(API)가 없다(경로 관리자 `m_pathManager`도 protected). 공개된 하위 함수(`SubflowInsert`·`AddPath`·`SendAddAddress`, `quic-socket-base.h` 675~683줄)를 직접 조합하는 방법만 이론상 가능하다. 경로를 제거하는 방법은 없다.
 - 따라서
   - `ho_fade`·`ho_blackout`은 링크 속성 변경으로 만들 수 있다(경로별 오류 모델 필요).
-  - `ho_mbb`(실행 중 P1 추가 VALIDATING→ACTIVE, P0 PATH_ABANDON→CLOSED)는 **현재 코드로 불가**하다.
+  - `ho_mbb`(실행 중 P1 추가 VALIDATING→ACTIVE, P0 PATH_ABANDON→CLOSED)는 **현재 코드로 불가**하다. (2026-12-28 #75에서 구현: `fix/75-ho-mbb.md`)
 
 ## 1. 기존 degrade: 링크 속성 변경
 
