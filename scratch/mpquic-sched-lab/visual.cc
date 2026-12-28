@@ -52,8 +52,8 @@ NsTx (std::shared_ptr<NsTxSample> b, Ptr<const Packet>)
          << (b->data ? 1 : 0) << "," << (cut ? 1 : 0) << "\n";
 }
 
-// NetSimulyzer ACK view (only with --netsim). QUIC packets are larger than the 1500 B MTU
-// and are IP-fragmented, so frames are counted on the receiving host after reassembly
+// NetSimulyzer ACK view (only with --netsim). QUIC packets above the 1500 B MTU
+// (MaxPacketSize=1460) are IP-fragmented, so frames are counted on the receiving host after reassembly
 // (Ipv4L3Protocol "LocalDeliver", packet starts at the UDP header). The incoming
 // interface gives the link: interface k+1 = path k (CheckInterfaceOrder). Packets are
 // copied and decoded read-only: UDP / QUIC short header / frames, the same frame walk as
