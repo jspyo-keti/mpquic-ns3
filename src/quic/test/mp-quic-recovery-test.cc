@@ -6,6 +6,9 @@
 
 #include "ns3/test.h"
 #include "ns3/packet.h"
+#include "ns3/quic-congestion-ops.h"
+#include "ns3/mp-quic-congestion-ops.h"
+#include "ns3/quic-socket-base.h"
 #include "ns3/quic-socket-tx-buffer.h"
 #include "ns3/quic-socket-tx-pfifo-scheduler.h"
 #include "ns3/quic-subheader.h"
@@ -56,6 +59,44 @@ private:
   uint64_t m_streamId;
 };
 
+/// Makes the protected RTT update callable.
+template <class OPS>
+class RttOps : public OPS
+{
+public:
+  void Update (Ptr<QuicSocketState> tcb, Time rtt)
+  {
+    this->UpdateRtt (tcb, rtt, Seconds (0));
+  }
+};
+
+/// #46: RFC 6298 weights 1/8 and 1/4, for NewReno and OLIA.
+template <class OPS>
+class RttEstimateTestCase : public TestCase
+{
+public:
+  RttEstimateTestCase (std::string name) : TestCase ("SRTT and RTTVAR, " + name)
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<QuicSocketState> tcb = CreateObject<QuicSocketState> ();
+    RttOps<OPS> ops;
+    const double sampleMs[] = {80, 80, 160, 40, 40};
+    // var = 3/4 var + 1/4 |srtt - sample|, then srtt = 7/8 srtt + 1/8 sample
+    const double srttMs[] = {80, 80, 90, 83.75, 78.28125};
+    const double varMs[] = {40, 30, 42.5, 44.375, 44.21875};
+    for (uint32_t i = 0; i < 5; i++)
+      {
+        ops.Update (tcb, MicroSeconds (1000 * sampleMs[i]));
+        NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_smoothedRtt.GetSeconds () * 1000, srttMs[i], 1e-3, "SRTT after sample " << i);
+        NS_TEST_ASSERT_MSG_EQ_TOL (tcb->m_rttVar.GetSeconds () * 1000, varMs[i], 1e-3, "RTTVAR after sample " << i);
+      }
+  }
+};
+
 class MpQuicRecoveryTestSuite : public TestSuite
 {
 public:
@@ -63,6 +104,8 @@ public:
   {
     AddTestCase (new RetransmittedPacketSizeTestCase (0), TestCase::QUICK);
     AddTestCase (new RetransmittedPacketSizeTestCase (1), TestCase::QUICK);
+    AddTestCase (new RttEstimateTestCase<QuicCongestionOps> ("NewReno"), TestCase::QUICK);
+    AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
   }
 };
 
