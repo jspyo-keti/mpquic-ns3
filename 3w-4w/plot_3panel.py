@@ -62,8 +62,9 @@ def spans(flag, dt):
 
 
 def rtt_line(g):
-    """(times, SRTT) of the bins with a new RTT sample, with a break after every pause longer than RTT_GAP_S."""
-    fresh = g[g["rtt_last_ms"].diff().fillna(g["rtt_last_ms"]).ne(0)]
+    """(times, SRTT) of the bins with a new RTT sample, with a break after every pause longer than RTT_GAP_S.
+    A new sample can equal the last one, then only the SRTT moves."""
+    fresh = g[g["rtt_last_ms"].diff().fillna(g["rtt_last_ms"]).ne(0) | g["srtt_ms"].diff().fillna(0).ne(0)]
     t, v = [], []
     for x, y in zip(fresh["time_s"], fresh["srtt_ms"]):
         if t and x - t[-1] > RTT_GAP_S + 1e-6:

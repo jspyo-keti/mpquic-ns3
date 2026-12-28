@@ -3020,6 +3020,7 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `timeseries.cc` | NetSimulyzer 그래프 3개(코드 값, EWMA, 비교), NetAnim 카운터 2개 | `경로별 SRTT (ms)` 하나 |
 | `timeseries.cc`의 `timeseries.csv` | `srtt_ms`, `rttvar_ms` = 따로 계산한 EWMA, `srtt_code_ms`, `rttvar_code_ms` = 시뮬레이터 값 | `srtt_ms`, `rttvar_ms` = 시뮬레이터 값. `_code_` 열 2개 삭제 |
 | `plot_timeseries.py`, `plot_sweep.py` | SRTT 그림 3장 | 1장 |
+| `plot_3panel.py` | RTT 표본이 바뀐 구간만 SRTT 선에 그림 | 표본이나 SRTT가 바뀐 구간을 그림 |
 | `netsim_packets.py` | 단절 중 패킷은 방향과 상관없이 검정 | 데이터 방향 검정, ACK 방향 연한 검정(`LIGHT_BLACK`) |
 
 - 시뮬레이터 값을 남긴 이유: EWMA는 RTT가 **바뀔 때만** 갱신됐다(`TracedValue`). 같은 RTT가 반복되면 멈춘다. wifi5g `ho_mbb_emul` EAT의 P1은 3.0초에 RTT 표본 66 ms, EWMA 160 ms, 시뮬레이터 값 98 ms였다.

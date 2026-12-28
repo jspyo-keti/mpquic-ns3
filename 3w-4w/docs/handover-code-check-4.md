@@ -24,7 +24,7 @@
 
 → cwnd·ssthresh·RTT·혼잡 상태는 기존 Trace로 100 ms 시계열을 만들 수 있다. SRTT·in-flight·손실·재전송·송신 바이트·서브플로우 상태는 Trace가 없어, 실험 프로그램에서 경로 객체를 주기적으로 읽거나 카운터를 새로 넣어야 한다.
 
-> 구현(2026-12-21): `scratch/mpquic-sched-lab/`(당시 `scratch/mpquic-sched-lab.cc`)가 이 표의 변수를 `timeseries.csv`로 기록한다. src는 바꾸지 않고 읽기만 한다. SRTT는 코드 값과 RTT 표본 EWMA를 함께, 송신 바이트는 FlowMonitor, 재전송은 송신 쪽 STREAM 오프셋, 손실은 병목 드롭 수로 대신했다. 스케줄러 판단은 아직 기록하지 않는다. 열 설명은 `../README.md`의 "로그".
+> 구현(2026-12-21): `scratch/mpquic-sched-lab/`(당시 `scratch/mpquic-sched-lab.cc`)가 이 표의 변수를 `timeseries.csv`로 기록한다. src는 바꾸지 않고 읽기만 한다. SRTT는 코드 값과 RTT 표본 EWMA를 함께, 송신 바이트는 FlowMonitor, 재전송은 송신 쪽 STREAM 오프셋, 손실은 병목 드롭 수로 대신했다. 스케줄러 판단은 아직 기록하지 않는다. 열 설명은 `../README.md`의 "로그". (2026-12-28 변경: #46에서 SRTT 계산을 고쳐, 이제 `srtt_ms`와 `rttvar_ms`는 `m_smoothedRtt`와 `m_rttVar`를 그대로 기록하고 따로 계산한 EWMA는 없앴다.)
 
 ## 지시서 항목별 접근 가능 여부와 추적 방법 (2026-12-21, 기본 지원)
 
@@ -34,7 +34,7 @@
 |---|---|---|---|---|
 | 경로별 송신 바이트 | 없음(누적 변수 없음) | Trace 불가, 우회 가능 | FlowMonitor 데이터 방향 flow의 txBytes(IP 바이트), 누적과 샘플 간격당 속도 | `tx_bytes`(구간), `tx_bytes_total`, `tx_rate_mbps` |
 | 경로별 수신 바이트 | 없음 | Trace 불가, 우회 가능 | FlowMonitor rxBytes, 누적과 샘플 간격당 속도 | `rx_bytes`(구간), `rx_bytes_total`, `inst_thr_mbps` |
-| SRTT | 없음(`m_smoothedRtt`는 일반 멤버, 값도 정수 나눗셈 버그) | Trace 불가, 직접 읽기 가능 | `m_tcb->m_smoothedRtt` 직접 읽기 + `TcpSocketState` `RTT` Trace로 EWMA 재계산 | `srtt_ms`(EWMA), `srtt_code_ms`, `rtt_last_ms` |
+| SRTT | 없음(`m_smoothedRtt`는 일반 멤버, 값도 정수 나눗셈 버그) | Trace 불가, 직접 읽기 가능 | `m_tcb->m_smoothedRtt` 직접 읽기 + `TcpSocketState` `RTT` Trace로 EWMA 재계산 | `srtt_ms`(2026-12-28부터 `m_smoothedRtt`), `rtt_last_ms` |
 | cwnd | `TcpSocketState` `CongestionWindow`(경로별 `m_tcb`) | 가능 | `m_tcb->m_cWnd` 주기적으로 읽기(같은 값) | `cwnd_bytes` |
 | in-flight | `TcpSocketState` `BytesInFlight`(호출될 때만 갱신) | 부분 | 송신 버퍼 `BytesInFlight(k)` 직접 계산(서브플로우가 Active일 때만, 그 전에는 경로 목록이 없음) | `inflight_bytes` |
 | 손실 수 | 없음 | Trace 불가, 우회 가능 | 병목에서 실제로 버려진 패킷을 원인·방향별로 셈: 링크 손실·단절은 병목 장치 `PhyRxDrop`, 큐 드롭은 라우터의 큐 디스크(FqCoDel, `Ipv4AddressHelper`가 기본 설치) `Drop`과 장치 큐 `Drop` | `loss_pkts`(구간, 데이터 방향 합계), `drop_data_pkts_total`, `drop_ack_pkts_total`, `qdrop_data_pkts_total`, `qdrop_ack_pkts_total` |
