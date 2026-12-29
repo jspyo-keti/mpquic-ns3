@@ -131,6 +131,10 @@ class KpiTest(unittest.TestCase):
         # unacknowledged data and silence is a stall, not a close; so is an open connection that only sends ACKs
         self.assertEqual(end(ts(tx=lambda t: 0, fly=(1460, 0), alarm=(0, 0))), ("stalled", "timer_off"))
         self.assertEqual(end(ts())[0], "stalled")
+        # a path that is being closed has data in flight and no timer: that is not the stall of a lost timer
+        s = ts(fly=(1460, 0), alarm=(0, 1))
+        self.assertEqual(end(s.assign(subflow_state=s["path_id"].map({0: 2, 1: 1}))), ("stalled", "timer_on"))
+        self.assertEqual(end(s.assign(subflow_state=1)), ("stalled", "timer_off"))
         # data 4.5 s before the end is still "receiving", 5.5 s before it is not
         self.assertEqual(end(ts(app=lambda t: t < 55.55))[0], "time_limit")
         self.assertEqual(end(ts(app=lambda t: t < 54.55))[0], "stalled")

@@ -68,6 +68,12 @@ def read_timeseries(path):
     return ts
 
 
+def timer_off(ts):
+    """Rows with data in flight and no loss timer on a path in use. A path that is being closed (state 2) needs none."""
+    off = ts["inflight_bytes"].gt(0) & ts["alarm_running"].eq(0)
+    return off & ts["subflow_state"].lt(2) if "subflow_state" in ts else off
+
+
 def read_events(path):
     """events.csv of one run. ho_mbb opens and closes QUIC paths on links that stay up: cut = 1 where there is no path."""
     ev = pd.read_csv(path)
