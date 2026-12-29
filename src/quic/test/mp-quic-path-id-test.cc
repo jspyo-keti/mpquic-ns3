@@ -10,6 +10,8 @@
 
 #include "ns3/test.h"
 #include "ns3/integer.h"
+#include "ns3/boolean.h"
+#include "ns3/uinteger.h"
 #include "ns3/simulator.h"
 #include "ns3/string.h"
 #include "ns3/mp-quic-scheduler.h"
@@ -35,6 +37,11 @@ public:
     s->m_tcb->m_cWnd = 100000;
     s->m_tcb->m_lastRtt = rtt;
     return s;
+  }
+
+  void SetPathWindow (uint8_t pathId, uint32_t cwnd)
+  {
+    m_subflows[pathId]->m_tcb->m_cWnd = cwnd;
   }
 
   void AddData (uint32_t size)
@@ -382,6 +389,51 @@ private:
   Time m_first;
 };
 
+/// #90: window of the fast path below one packet
+class PacketWindowTestCase : public TestCase
+{
+public:
+  PacketWindowTestCase () : TestCase ("Fast path with less than one packet of window") {}
+
+private:
+  /// Path chosen if the fast path 0 has one packet minus `missing` bytes left and path 1 is empty
+  int Choice (MpQuicScheduler::SchedulerType_t type, bool full, int missing, uint32_t lambda = 1)
+  {
+    Ptr<PathIdTestSocket> socket = CreateObject<PathIdTestSocket> ();
+    socket->AddTestPath (0, MpQuicSubFlow::Active, MilliSeconds (10))->m_tcb->m_cWnd = socket->GetSegSize () - missing;
+    socket->AddTestPath (1, MpQuicSubFlow::Active, MilliSeconds (40));
+    socket->AddData (50000);
+    Ptr<MpQuicScheduler> scheduler = CreateObject<MpQuicScheduler> ();
+    scheduler->SetAttribute ("SchedulerType", IntegerValue (type));
+    scheduler->SetAttribute ("FullPacketWindow", BooleanValue (full));
+    scheduler->SetAttribute ("BlestLambda", UintegerValue (lambda));
+    scheduler->SetAttribute ("BlestVar", UintegerValue (0));
+    scheduler->SetSocket (socket);
+    if (type == MpQuicScheduler::PEEKABOO)
+      {
+        socket->SetPathWindow (0, 100000);
+        scheduler->GetNextPathIdToUse ();     // the state of one path is created per call
+        socket->SetPathWindow (0, socket->GetSegSize () - missing);
+      }
+    std::vector<double> share = scheduler->GetNextPathIdToUse ();
+    return share[0] > 0 ? 0 : 1;
+  }
+
+  virtual void DoRun (void)
+  {
+    const MpQuicScheduler::SchedulerType_t types[] = {MpQuicScheduler::MIN_RTT, MpQuicScheduler::BLEST,
+                                                      MpQuicScheduler::ECF, MpQuicScheduler::PEEKABOO};
+    for (auto type : types)
+      {
+        NS_TEST_ASSERT_MSG_EQ (Choice (type, false, 1), 0, "upstream: one byte is enough, type " << type);
+        NS_TEST_ASSERT_MSG_EQ (Choice (type, true, 1), 1, "one byte less than a packet: other path, type " << type);
+        NS_TEST_ASSERT_MSG_EQ (Choice (type, true, 0), 0, "exactly one packet: fast path, type " << type);
+      }
+    NS_TEST_ASSERT_MSG_EQ (Choice (MpQuicScheduler::BLEST, true, 1, 200), 0,
+                           "BLEST with lambda 200 does not send on the slow path either way");
+  }
+};
+
 class MpQuicPathIdTestSuite : public TestSuite
 {
 public:
@@ -395,6 +447,7 @@ public:
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::EAT, "EAT"), TestCase::QUICK);
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::MIN_RTT_MULTI, "MinRTT-multi"), TestCase::QUICK);
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::FIXED_RATIO, "FixedRatio"), TestCase::QUICK);
+    AddTestCase (new PacketWindowTestCase, TestCase::QUICK);
     AddTestCase (new PathIdTraceTestCase, TestCase::QUICK);
     AddTestCase (new PathAbandonTestCase, TestCase::QUICK);
     AddTestCase (new PathDrainTestCase, TestCase::QUICK);
