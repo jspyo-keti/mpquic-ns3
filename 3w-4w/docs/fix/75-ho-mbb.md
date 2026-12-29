@@ -14,7 +14,7 @@
 - 답이 없으면 `PATH_CHALLENGE`를 최대 5번 다시 보낸다.
 
 **경로 제거** `QuicSocketBase::AbandonPath (pathId)` (draft-ietf-quic-multipath-21 3.4절)
-- 그 경로로는 더 보내지 않고, 미확인 데이터를 바로 다른 경로로 옮긴다. 혼잡 손실로 세지 않는다.
+- (#81에서 바뀜: `81-path-drain.md`) 그 경로로는 더 보내지 않고, 미확인 데이터를 바로 다른 경로로 옮긴다. 혼잡 손실로 세지 않는다.
 - `PATH_ABANDON`을 살아 있는 경로로 보내고 `Closeing`이 된다. 상대의 `PATH_ABANDON`을 받으면 `Closed`가 된다.
 - 받은 쪽은 `PATH_ABANDON`으로 답하고 같은 순서로 닫는다. 마지막 남은 경로는 닫지 않는다.
 
@@ -46,5 +46,5 @@
 
 ## 남은 제약
 - 경로는 0번부터 차례로만 연다. 닫은 경로를 다시 열 수 없다.
-- `PATH_ABANDON` 뒤 3 PTO 동안 기다리는 과정과 연결 ID 정리는 구현하지 않았다.
+- 연결 ID 정리는 구현하지 않았다. `PATH_ABANDON` 뒤 3 PTO 동안 상태를 유지하는 과정은 #81에서 넣었다(`81-path-drain.md`).
 - `PATH_STATUS`는 구현하지 않았다.

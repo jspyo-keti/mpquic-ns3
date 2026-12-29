@@ -3034,3 +3034,13 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `src/quic/test/mp-quic-path-id-test.cc` | - | `StreamZeroTimerTestCase` |
 
 이유와 비교 결과: `docs/fix/80-max-data-timer.md`
+
+## #81 경로를 닫을 때 이미 보낸 패킷 처리 (브랜치 fix/81-path-drain)
+
+| 파일 | before | after |
+|---|---|---|
+| `src/quic/model/quic-socket-base.{h,cc}` | 닫을 때 미확인 데이터를 바로 P1로 재전송, 늦은 패킷은 ACK하지 않음, `PATH_ABANDON`을 받으면 바로 `Closed` | 늦은 패킷을 P1로 ACK, 손실된 것과 1 PTO 동안 확인되지 않은 것만 재전송, 3 PTO 뒤 `Closed` |
+| `src/quic/model/quic-socket-tx-buffer.h` | `CleanSentList` private | public |
+| `src/quic/test/mp-quic-path-id-test.cc` | 닫으면 바로 옮기는지 확인 | 새 동작 확인, `PathDrainTestCase` 추가 |
+
+이유와 비교 결과: `docs/fix/81-path-drain.md`

@@ -1210,9 +1210,10 @@ QuicSocketBase::MaybeQueueAck (uint8_t pathId)
       return;
     }
 
-  if (m_subflows[pathId]->m_numPacketsReceivedSinceLastAckSent > m_subflows[pathId]->m_tcb->m_kMaxPacketsReceivedBeforeAckSend)
+  if (m_subflows[pathId]->m_numPacketsReceivedSinceLastAckSent > m_subflows[pathId]->m_tcb->m_kMaxPacketsReceivedBeforeAckSend
+      || m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Closeing)
     {
-      NS_LOG_INFO ("immediately send ACK - max number of unacked packets reached");
+      NS_LOG_INFO ("immediately send ACK - max number of unacked packets reached, or the path is being closed");
       m_subflows[pathId]->m_queue_ack = true;
       if (!m_subflows[pathId]->m_sendAckEvent.IsRunning ())
         {
@@ -1280,15 +1281,16 @@ QuicSocketBase::SendAck (uint8_t pathId)
   if (!m_subflows[pathId]->m_receivedPacketNumbers.empty())
   {
     p->AddAtEnd (OnSendingAckFrame (pathId));
-    SequenceNumber32 packetNumber = ++m_subflows[pathId]->m_tcb->m_nextTxSequence;
+    const uint8_t outPath = AckPath (pathId);
+    SequenceNumber32 packetNumber = ++m_subflows[outPath]->m_tcb->m_nextTxSequence;
     QuicHeader head;
     head = QuicHeader::CreateShort (m_connectionId, packetNumber, !m_omit_connection_id, m_keyPhase);
 
-    m_txBuffer->UpdateAckSent (packetNumber, p->GetSerializedSize () + head.GetSerializedSize (), m_subflows[pathId]->m_tcb);
+    m_txBuffer->UpdateAckSent (packetNumber, p->GetSerializedSize () + head.GetSerializedSize (), m_subflows[outPath]->m_tcb);
 
     NS_LOG_INFO ("Send ACK packet with header " << head);
 
-    head.SetPathId(pathId);
+    head.SetPathId(outPath);
     m_quicl4->SendPacket (this, p, head);
     m_txTrace (p, head, this);
   }
@@ -1760,6 +1762,12 @@ QuicSocketBase::ControlPath () const
         }
     }
   return active < 0 ? 0 : active;
+}
+
+uint8_t
+QuicSocketBase::AckPath (uint8_t pathId) const
+{
+  return m_subflows[pathId]->m_subflowState < MpQuicSubFlow::Closeing ? pathId : ControlPath ();
 }
 
 uint32_t
@@ -2458,7 +2466,12 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
 
  
   uint8_t pathId = sub.GetPathId();
-  if (m_subflows[pathId]->m_subflowState >= MpQuicSubFlow::Closeing)
+  if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Closeing)
+    {
+      OnReceivedAckOfClosingPath (sub);
+      return;
+    }
+  if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Closed)
     {
       NS_LOG_INFO ("ACK of path " << (int) pathId << ", which is closed: its data is already on another path");
       return;
@@ -3060,7 +3073,7 @@ QuicSocketBase::ReceivedData (Ptr<Packet> p, const QuicHeader& quicHeader,
 
   // trigger the process for ACK handling if the received packet was not ACK only
   NS_LOG_DEBUG ("onlyAckFrames " << onlyAckFrames << " unsupportedVersion " << unsupportedVersion);
-  if (onlyAckFrames == 1 && !unsupportedVersion && m_subflows[pathId]->m_subflowState < MpQuicSubFlow::Closeing)
+  if (onlyAckFrames == 1 && !unsupportedVersion && m_subflows[pathId]->m_subflowState != MpQuicSubFlow::Closed)
     {
       m_lastReceived = Simulator::Now ();
       NS_LOG_DEBUG ("Call MaybeQueueAck");
@@ -3695,18 +3708,20 @@ QuicSocketBase::AbandonPath (uint8_t pathId, uint16_t errorCode)
   Ptr<MpQuicSubFlow> path = m_subflows[pathId];
   path->m_subflowState = MpQuicSubFlow::Closeing;
   path->m_tcb->m_lossDetectionAlarm.Cancel ();
-  path->m_tcb->m_pathFailed = false;
-  path->m_delAckEvent.Cancel ();
-  path->m_sendAckEvent.Cancel ();
-  path->m_queue_ack = false;
-
-  // the unacknowledged data goes back into the queue, without a loss for the congestion control
-  if (m_txBuffer->HasUnacked (pathId))
+  if (path->m_tcb->m_pathFailed)
     {
-      m_txBuffer->DropProbes (pathId);
-      m_txBuffer->ResetSentList (pathId, 0);
-      m_txBuffer->Retransmission (path->m_tcb->m_nextTxSequence, pathId);
+      m_txBuffer->DropProbes (pathId);          // copies: the data itself has moved already
+      path->m_tcb->m_pathFailed = false;
     }
+  if (path->m_delAckEvent.IsRunning ())
+    {
+      path->m_delAckEvent.Cancel ();            // do not wait for more packets
+      path->m_sendAckEvent.Cancel ();
+      path->m_sendAckEvent = Simulator::Schedule (TimeStep (1), &QuicSocketBase::SendAck, this, pathId);
+    }
+
+  // Packets in flight can still arrive. What is not acknowledged after one PTO does not wait any longer.
+  Simulator::Schedule (GetPathClosePto (), &QuicSocketBase::MoveDataOfClosingPath, Ptr<QuicSocketBase> (this), pathId);
 
   Ptr<Packet> frame = Create<Packet> ();
   frame->AddHeader (QuicSubheader::CreatePathAbandon (pathId, errorCode));
@@ -3726,14 +3741,92 @@ QuicSocketBase::OnReceivedPathAbandonFrame (QuicSubheader &sub)
   AbandonPath (pathId, 0);              // answers with a PATH_ABANDON, unless this side has sent one
   if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Closeing)
     {
-      NS_LOG_INFO ("Path " << (int) pathId << " is closed on both sides");
-      m_subflows[pathId]->m_subflowState = MpQuicSubFlow::Closed;
+      const Time wait = 3 * GetPathClosePto ();
+      NS_LOG_INFO ("Both sides close path " << (int) pathId << ", its state is kept for " << wait.GetSeconds () << " s");
+      Simulator::Schedule (wait, &QuicSocketBase::FinishPathClose, Ptr<QuicSocketBase> (this), pathId);
     }
   else if (m_subflows[pathId]->m_subflowState == MpQuicSubFlow::Active && m_socketState == OPEN)
     {
       // the only path of the connection
       ScheduleCloseAndSendConnectionClosePacket ();
     }
+}
+
+Time
+QuicSocketBase::GetPathClosePto () const
+{
+  Time pto = Seconds (0);
+  for (const auto &path : m_subflows)
+    {
+      if (path->m_subflowState != MpQuicSubFlow::Active && path->m_subflowState != MpQuicSubFlow::Closeing)
+        {
+          continue;
+        }
+      Ptr<QuicSocketState> tcb = path->m_tcb;
+      const Time srtt = tcb->m_smoothedRtt;
+      const Time var = tcb->m_rttVar;
+      // RFC 9002, section 6.2.1; two initial RTTs without an RTT sample
+      pto = std::max (pto, srtt.IsZero () ? 2 * tcb->m_kDefaultInitialRtt
+                      : srtt + std::max (4 * var, MilliSeconds (1)) + tcb->m_maxAckDelay);
+    }
+  return pto;
+}
+
+void
+QuicSocketBase::OnReceivedAckOfClosingPath (QuicSubheader &sub)
+{
+  const uint8_t pathId = sub.GetPathId ();
+  NS_LOG_FUNCTION (this << (int) pathId);
+  Ptr<QuicSocketState> tcb = m_subflows[pathId]->m_tcb;
+  const size_t acked = m_txBuffer->OnAckUpdate (tcb, sub.GetLargestAcknowledged (), sub.GetAdditionalAckBlocks (),
+                                                sub.GetGaps (), pathId).size ();
+  const size_t lost = m_txBuffer->DetectLostPackets (pathId).size ();
+  NS_LOG_INFO ("ACK of path " << (int) pathId << ", which is being closed: " << acked << " packets arrived, " << lost << " lost");
+  if (lost > 0)
+    {
+      m_txBuffer->Retransmission (tcb->m_nextTxSequence, pathId);      // into the common queue
+      m_txBuffer->CleanSentList (pathId);
+    }
+  if (m_appCloseSentListNoEmpty && m_txBuffer->SentListIsEmpty () && m_txBuffer->AppSize () == 0)
+    {
+      Close ();
+      return;
+    }
+  Simulator::Schedule (TimeStep (1), &QuicSocketBase::SendOnOtherPaths, this, pathId);
+}
+
+void
+QuicSocketBase::MoveDataOfClosingPath (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  if (m_socketState != OPEN || m_subflows[pathId]->m_subflowState != MpQuicSubFlow::Closeing
+      || !m_txBuffer->HasUnacked (pathId))
+    {
+      return;
+    }
+  NS_LOG_INFO ("Data of path " << (int) pathId << " is not acknowledged, it goes to another path");
+  // without a loss for the congestion control: the path is not used any more
+  m_txBuffer->ResetSentList (pathId, 0);
+  m_txBuffer->Retransmission (m_subflows[pathId]->m_tcb->m_nextTxSequence, pathId);
+  m_txBuffer->CleanSentList (pathId);      // acknowledged packets behind the gap: the connection cannot close with them
+  Simulator::Schedule (TimeStep (1), &QuicSocketBase::SendOnOtherPaths, this, pathId);
+}
+
+void
+QuicSocketBase::FinishPathClose (uint8_t pathId)
+{
+  NS_LOG_FUNCTION (this << (int) pathId);
+  Ptr<MpQuicSubFlow> path = m_subflows[pathId];
+  if (path->m_subflowState != MpQuicSubFlow::Closeing)
+    {
+      return;
+    }
+  MoveDataOfClosingPath (pathId);
+  path->m_delAckEvent.Cancel ();
+  path->m_sendAckEvent.Cancel ();
+  path->m_queue_ack = false;
+  path->m_subflowState = MpQuicSubFlow::Closed;
+  NS_LOG_INFO ("Path " << (int) pathId << " is closed");
 }
 
 double

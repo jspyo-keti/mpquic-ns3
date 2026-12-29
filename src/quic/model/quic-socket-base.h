@@ -705,11 +705,12 @@ public:
   void OpenPath (uint8_t pathId);
 
   /**
-   * \brief Close a path for good (draft-ietf-quic-multipath-21, section 3.4)
+   * \brief Close a path for good (RFC 10069, section 3.4)
    *
-   * Nothing is sent on the path any more, its unacknowledged data goes to the other paths and the peer gets a
-   * PATH_ABANDON on one of them. The state is Closeing until the PATH_ABANDON of the peer arrives, then Closed.
-   * The last active path cannot be closed.
+   * Nothing is sent on the path any more and the peer gets a PATH_ABANDON on another path. Packets in flight may
+   * still arrive: both sides acknowledge them on another path while the state is Closeing. Data that is lost, or not
+   * acknowledged after one PTO, goes to the other paths. The state is Closed 3 PTOs after the PATH_ABANDON of the
+   * peer has arrived. The last active path cannot be closed.
    *
    * \param pathId the path
    * \param errorCode the reason, 0 = no error
@@ -778,6 +779,31 @@ protected:
    * \return the first active path that has not failed, or the first active one if all have
    */
   uint8_t ControlPath () const;
+
+  /**
+   * \brief The path that carries the ACKs of a path: the path itself, or another one while it is being closed
+   */
+  uint8_t AckPath (uint8_t pathId) const;
+
+  /**
+   * \brief Probe timeout for closing a path: the largest one of the paths in use (RFC 10069, section 3.4)
+   */
+  Time GetPathClosePto () const;
+
+  /**
+   * \brief Process an ACK of a path that is being closed: only its data matters, not its congestion control
+   */
+  void OnReceivedAckOfClosingPath (QuicSubheader &sub);
+
+  /**
+   * \brief Move the unacknowledged data of a path that is being closed to the other paths
+   */
+  void MoveDataOfClosingPath (uint8_t pathId);
+
+  /**
+   * \brief Forget a path that is being closed: what is not acknowledged by now is lost
+   */
+  void FinishPathClose (uint8_t pathId);
 
   /**
    * \brief Send what is waiting on the paths that work after a path was lost, with their timers on
