@@ -3081,3 +3081,16 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 - after: 이슈마다 그 수정이 바로 바꾸는 값을 앞 단계와 비교한다(`fix_metrics.py`). 단계별 `README.md`의 "고친 값이 어떻게 달라졌나"와 `cause.png`, 전체 `README.md`의 "단계마다 직접 바뀐 값"에 있다.
 - 실행 결과에 드러나지 않는 수정(#44, #45, #47, #51)은 그래프 대신 단위 시험의 값, 따로 잰 값, 계산값이라고 밝혀 적는다.
 - 시뮬레이션은 다시 돌리지 않았다.
+
+## #90 창이 1패킷보다 적게 남은 경로를 고르지 않음 (2026-12-29)
+
+`mp-quic-scheduler.{h,cc}`, 속성 `FullPacketWindow`(기본 끔). MinRTT, BLEST, ECF, Peekaboo
+
+```cpp
+// before
+  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
+// after: 속성을 켜면 1패킷 이상 남아야 한다
+  if (HasWindow (fastPathId)){
+```
+
+`run_sweep.py --set`이 ns-3 속성(`ns3::...`)도 받는다. 결과와 주의할 점: `docs/fix/90-packet-window.md`
