@@ -2,7 +2,7 @@
 /*
  * The schedulers and the traces must use path ids, not positions in the list of active paths
  * (issue #51). The two differ as soon as a path other than the last one is not active.
- * Closing a path with PATH_ABANDON (issue #75).
+ * Closing a path with PATH_ABANDON (issue #75). The loss timer of a path that carries only MAX_DATA (issue #80).
  */
 
 #include <map>
@@ -74,6 +74,8 @@ public:
   Ptr<QuicSocketState> Tcb (uint8_t pathId) { return m_subflows[pathId]->m_tcb; }
   Ptr<QuicSocketTxBuffer> Buffer () { return m_txBuffer; }
   uint8_t Control () { return ControlPath (); }
+  void AfterSend (uint8_t pathId, bool streamZero) { SetReTxTimeoutAfterSend (pathId, streamZero); }
+  void Alarm (uint8_t pathId) { SetReTxTimeout (pathId); }
 };
 
 } // namespace
@@ -247,6 +249,49 @@ private:
   }
 };
 
+/// #80: MAX_DATA does not restart a running loss timer, data does.
+class StreamZeroTimerTestCase : public TestCase
+{
+public:
+  StreamZeroTimerTestCase () : TestCase ("Loss timer of a path that carries only MAX_DATA")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    m_socket = CreateObject<AbandonTestSocket> ();
+    m_socket->Prepare (2);                        // the timer of path 0 starts at 0 s
+    m_first = m_socket->Tcb (0)->m_nextAlarmTrigger;
+    Simulator::Schedule (MicroSeconds (100), &StreamZeroTimerTestCase::Check, this);
+    Simulator::Stop (MicroSeconds (200));
+    Simulator::Run ();
+    Simulator::Destroy ();
+  }
+
+  void Check ()
+  {
+    Ptr<QuicSocketState> tcb = m_socket->Tcb (0);
+    m_socket->AfterSend (0, true);
+    NS_TEST_ASSERT_MSG_EQ (tcb->m_nextAlarmTrigger, m_first, "stream 0 leaves the running timer as it is");
+    NS_TEST_ASSERT_MSG_EQ (tcb->m_lossDetectionAlarm.IsRunning (), true, "it still runs");
+    m_socket->AfterSend (0, false);
+    NS_TEST_ASSERT_MSG_EQ (tcb->m_nextAlarmTrigger, m_first + MicroSeconds (100), "data restarts it");
+
+    tcb->m_lossDetectionAlarm.Cancel ();
+    m_socket->AfterSend (0, true);
+    NS_TEST_ASSERT_MSG_EQ (tcb->m_lossDetectionAlarm.IsRunning (), true, "stream 0 starts a timer that is off");
+
+    // a timer of the handshake does nothing once the connection is open: it has to be replaced
+    tcb->m_alarmType = 0;
+    m_socket->AfterSend (0, true);
+    NS_TEST_ASSERT_MSG_NE ((uint32_t) tcb->m_alarmType, 0, "the handshake timer is replaced");
+  }
+
+  Ptr<AbandonTestSocket> m_socket;
+  Time m_first;
+};
+
 class MpQuicPathIdTestSuite : public TestSuite
 {
 public:
@@ -263,6 +308,7 @@ public:
     AddTestCase (new PathIdTraceTestCase, TestCase::QUICK);
     AddTestCase (new PathAbandonTestCase, TestCase::QUICK);
     AddTestCase (new ControlPathTestCase, TestCase::QUICK);
+    AddTestCase (new StreamZeroTimerTestCase, TestCase::QUICK);
   }
 };
 
