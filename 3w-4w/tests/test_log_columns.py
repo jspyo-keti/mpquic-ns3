@@ -12,6 +12,11 @@ import log_columns as lc  # noqa: E402
 
 
 class LogColumnsTest(unittest.TestCase):
+    def test_timer_off(self):
+        ts = pd.DataFrame({"inflight_bytes": [1460, 1460, 0, 1460], "alarm_running": [0, 1, 0, 0]})
+        self.assertEqual(lc.timer_off(ts).tolist(), [True, False, False, True])           # files without the state
+        self.assertEqual(lc.timer_off(ts.assign(subflow_state=[1, 1, 1, 2])).tolist(), [True, False, False, False])
+
     def test_brief_order(self):
         self.assertEqual(lc.LAYER_A, "time_s path_id tx_bytes rx_bytes inst_thr_mbps srtt_ms cwnd_bytes "
                          "inflight_bytes loss_pkts retrans_pkts subflow_state target_ratio actual_ratio "

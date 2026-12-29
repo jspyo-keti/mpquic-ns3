@@ -15,7 +15,9 @@ and writes a new JSON. The simulation is not touched, so results stay exactly th
 Timing is stylized: bottleneck hop = (propagation delay + 1500 B serialization) x --scale,
 access hop = --access s. Relative path delays are kept; arrival times are not the real
 ones. While the path is cut the packets are lost: black = data direction, light black = ACK
-direction.
+direction. When a path is closed (PATH_ABANDON) its tokens hurry up, so that each has arrived at
+the time the packet really arrived, or at the close if that was earlier: nothing seems to be sent on
+a closed path.
 
 Usage:
   python3 netsim_packets.py ho_fade.json --events events.csv --summary summary.csv \
@@ -69,6 +71,12 @@ def load_link_states(events_csv):
     return states
 
 
+def load_close_times(events_csv):
+    """{path: app time of its PATH_ABANDON}, empty for scenarios that close no path."""
+    with open(events_csv, newline="") as f:
+        return {int(r["path"]): float(r["t_app_s"]) for r in csv.DictReader(f) if r["label"].endswith("_abandon")}
+
+
 def state_at(states, k, t_app):
     cur = states[k][0]
     for s in states[k]:
@@ -99,7 +107,7 @@ def flight(points, t0, durations, step):
     return out
 
 
-def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None):
+def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None, closed=None):
     nodes = {n["id"]: n for n in doc["nodes"]}
     pos = {i: (n["position"]["x"], n["position"]["y"]) for i, n in nodes.items()}
     n_paths = len(states)
@@ -124,7 +132,11 @@ def add_tokens(doc, states, t_comm, scale=20.0, access=0.05, step=0.02, tx=None)
         d1 = max(access, real * scale)
         a, b = 2 + 2 * k, 3 + 2 * k
         pts = [pos[a], pos[b], pos[1]] if data else [pos[b], pos[a], pos[0]]
-        samples = flight(pts, t, [d1, access], step)
+        durations = [d1, access]
+        if closed and k in closed:
+            left = max(closed[k] + t_comm, t + real) - t       # until the packet has arrived and the path is closed
+            durations = [d * min(1.0, left / sum(durations)) for d in durations]
+        samples = flight(pts, t, durations, step)
         # pick a free token (round robin). If all are flying add one: a token taken over in flight would
         # keep moving on its old path in the color of the new one.
         for _ in range(len(busy_until)):
@@ -186,7 +198,8 @@ def main():
         doc = json.load(f)
     tx_path = a.tx or os.path.join(os.path.dirname(os.path.abspath(a.json)), "netsim-tx.csv")
     tx = load_tx(tx_path) if os.path.exists(tx_path) else None
-    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step, tx)
+    n = add_tokens(doc, load_link_states(a.events), comm_start(a.summary), a.scale, a.access, a.step, tx,
+                   load_close_times(a.events))
     with open(a.out, "w") as f:
         json.dump(doc, f)
     print("tokens launched: %d -> %s" % (n, a.out))

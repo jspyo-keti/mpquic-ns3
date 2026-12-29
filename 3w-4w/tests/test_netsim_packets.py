@@ -72,6 +72,42 @@ class NetsimPacketsTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertTrue(set(color) <= set(ids))
 
+    def test_tokens_of_a_closed_path_end_at_the_real_arrival(self):
+        # drone ho_mbb: 0.144 s per hop in the simulation, 2.88 s on the screen; P0 is closed at 6.0 s
+        def ends(closed):
+            pos = [(0, 35), (100, 35), (30, 50), (70, 50), (30, 20), (70, 20)]
+            doc = {"configuration": {"max-time": 0}, "events": [],
+                   "nodes": [{"id": i, "position": {"x": x, "y": y, "z": 0}} for i, (x, y) in enumerate(pos)]}
+            states = {0: [(0.0, 0.5, 120, False)], 1: [(0.0, 0.5, 120, False)]}
+            tx = [{"type": "node-transmit", "id": i, "nanoseconds": int(t * 1e9)}
+                  for t, i in ((2.0, 2), (5.0, 2), (5.9, 2), (5.95, 4), (6.05, 2))]
+            nsp.add_tokens(doc, states, t_comm=1.0, tx=tx, closed=closed)
+            last, start, out = {}, {}, {}
+            for e in doc["events"]:
+                if e["type"] == "node-color":
+                    start[e["id"]] = round(e["nanoseconds"] / 1e9, 3)
+                elif e["z"] < 0:
+                    out[start[e["id"]]] = (round(e["nanoseconds"] / 1e9, 3),) + last[e["id"]]
+                else:
+                    last[e["id"]] = (e["x"], e["y"])
+            return out
+        self.assertEqual(ends({}), {2.0: (4.93, 100, 35), 5.0: (7.93, 100, 35), 5.9: (8.83, 100, 35),
+                                    5.95: (8.88, 100, 35), 6.05: (8.98, 100, 35)})
+        self.assertEqual(ends({0: 5.0}), {2.0: (4.93, 100, 35),      # gone before the close: as before
+                                          5.0: (6.0, 100, 35),       # had arrived when the path was closed
+                                          5.9: (6.044, 100, 35),     # arrives after the close
+                                          5.95: (8.88, 100, 35),     # the other path: as before
+                                          6.05: (6.194, 100, 35)})   # waited in the router queue
+
+    def test_load_close_times(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write("t_app_s,path,label,rate_mbps,delay_ms,loss,cut\n0,0,init,20,6,0,0\n2,1,mbb_p1_open,12,25,0,0\n"
+                    "5,0,mbb_p0_abandon,0.5,120,0.15,0\n")
+        closed = nsp.load_close_times(f.name)
+        os.remove(f.name)
+        self.assertEqual(closed, {0: 5.0})
+
     def test_load_tx_csv(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:

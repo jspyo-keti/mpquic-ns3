@@ -57,6 +57,7 @@ struct TsPath
   uint64_t lastRx = 0;
   uint64_t lastLoss = 0;   // dropData + qdropData at the previous sample
   uint64_t lastRetx = 0;   // retxPkts at the previous sample
+  bool hasSentList = false;   // the path was Active: the tx buffer has its sent list
   std::vector<Ptr<netsimulyzer::XYSeries> > ns;   // NetSimulyzer series of this path
 };
 
@@ -360,9 +361,10 @@ TsSample ()
           double cwnd = tcb->m_cWnd.Get ();
           // The tx buffer gets the sent list of path k only when the subflow becomes Active
           // (QuicSocketTxBuffer::AddSentList); reading it earlier indexes past the end
-          // (crashed ho_mbb_emul, where P1 validates late). Until then in-flight is 0.
-          bool hasSentList = sf[k]->m_subflowState.Get () == MpQuicSubFlow::Active;
-          double inflight = hasSentList ? txb->BytesInFlight (k) : 0;
+          // (crashed ho_mbb_emul, where P1 validates late). Until then in-flight is 0. A path that is
+          // being closed keeps the list: its packets in flight still wait for their ACKs (#81).
+          tp.hasSentList = tp.hasSentList || sf[k]->m_subflowState.Get () == MpQuicSubFlow::Active;
+          double inflight = tp.hasSentList ? txb->BytesInFlight (k) : 0;
           double rtt = tcb->m_lastRtt.Get ().GetSeconds () * 1000.0;
           double srtt = tcb->m_smoothedRtt.GetSeconds () * 1000.0;
           bool alarm = tcb->m_lossDetectionAlarm.IsRunning ();

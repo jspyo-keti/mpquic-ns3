@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from kpi import REF_S, STALL_FRACTION, end_state, per_interval, windows  # noqa: E402
-from log_columns import read_events, read_timeseries  # noqa: E402
+from log_columns import read_events, read_timeseries, timer_off  # noqa: E402
 from plot_style import C, END_KO, SCENARIO_KO, use_korean_font  # noqa: E402
 
 MIN_LABEL_S = 0.3        # shorter stalls are drawn without their length
@@ -156,7 +156,7 @@ def draw(run_dir, tmax, path):
         win.plot(t, (g["cwnd_bytes"] / 1000).clip(lower=floor), color=col, lw=2.2, label="%s cwnd" % name)
         win.plot(t, (g["inflight_bytes"] / 1000).clip(lower=floor), color=col, lw=1.4, ls=":", label="%s 전송 중" % name)
         off = g.set_index((g["time_s"] / dt).round().astype(int))
-        off = off["inflight_bytes"].gt(0) & off["alarm_running"].eq(0)
+        off = timer_off(off)
         lasting = [(a, z) for a, z in spans(off, dt) if z - a > 5 * dt]
         for j, (a, z) in enumerate(lasting):
             win.plot([a, z], [floor * (1.25 + 0.45 * k)] * 2, color=col, lw=5, solid_capstyle="butt",

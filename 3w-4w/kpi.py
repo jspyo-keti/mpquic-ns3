@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from log_columns import LAYER_A, LAYER_B, interval, read_events, read_timeseries
+from log_columns import LAYER_A, LAYER_B, interval, read_events, read_timeseries, timer_off
 from run_sweep import SCHEDULERS, parse_seeds
 
 STALL_FRACTION = 0.1
@@ -115,7 +115,7 @@ def end_state(ts, status):
     sent = last.loc[last["time_s"] > end - END_S + 1e-6, "tx_bytes"].sum()
     if sent == 0 and last["inflight_bytes"].max() == 0:
         return "early_close", ""
-    off = any(g["inflight_bytes"].min() > 0 and g["alarm_running"].max() == 0 for _, g in last.groupby("path_id"))
+    off = any(timer_off(g).all() for _, g in last.groupby("path_id"))
     return "stalled", "timer_off" if off else "timer_on"
 
 
