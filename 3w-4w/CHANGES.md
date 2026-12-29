@@ -3044,3 +3044,12 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `src/quic/test/mp-quic-path-id-test.cc` | 닫으면 바로 옮기는지 확인 | 새 동작 확인, `PathDrainTestCase` 추가 |
 
 이유와 비교 결과: `docs/fix/81-path-drain.md`
+
+## 수정 전과 후의 5-seed 비교 (브랜치 feat/w3-before-after)
+
+| 파일 | 내용 |
+|---|---|
+| `plot_before_after.py`, `tests/test_before_after.py` | sweep 폴더 2개를 한 장의 그림과 표로 비교(새 파일) |
+| `docs/experiment/bug-fix-before-after.md` | 비교 결과(새 파일) |
+
+시뮬레이션 코드는 바뀌지 않는다.

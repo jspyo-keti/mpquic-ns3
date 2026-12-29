@@ -3,7 +3,7 @@
 - 작성: 2026-12-23. 대상: `src/quic`의 버그 16개, [GitHub 이슈](https://github.com/jspyo-keti/mpquic-ns3/issues) 11건
 - 버그 설명: `../docs/handover-code-check-bug.md`. 수정 기록: `../docs/fix/`(이슈마다 파일 하나)
 
-- 브랜치(2026-12-28 분리, 사용자 결정): 수정 전 `feat/w3-w4-handover`(`ccf0834`), 수정 후 `feat/w3-w4-handover-fix`
+- 브랜치(2026-12-29 분리, 사용자 결정): 수정 전 `feat/w3-w4-handover`(`ccf0834`), 수정 후 `feat/w3-w4-handover-fix`
 
 **목표:** 급단절과 점진 열화 뒤에 전송이 멈추는 문제를 없애, H1~H3에서 스케줄러를 비교할 수 있게 한다.
 지금은 H2·H3 140회가 모두 멈춰 스케줄러 차이를 볼 수 없다.
@@ -147,5 +147,5 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 - [x] IP 조각이 생기지 않는다(17,333 → 0)
 
 ## 5. 끝난 뒤
-- [ ] 5-seed 280회를 다시 돌려 새 기준선을 만든다. 수정 전 결과(`20261222_w3_handover`)는 비교용으로 둔다. 실행 시점은 사용자와 정한다
+- [x] 5-seed 280회와 `ho_mbb` 70회를 다시 돌려 새 기준선을 만든다. 350회 모두 완료, `results/20261229_w3_handover_fix`(2026-12-29). 수정 전 결과(`20261222_w3_handover`)와 비교: `../docs/experiment/bug-fix-before-after.md`
 - [ ] 버그 문서, 세미나 자료, 주간 보고에 수정 결과를 반영한다

@@ -661,4 +661,4 @@ mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 -
 
 ## 19. MAX_DATA가 손실 감지 타이머를 계속 다시 시작함
 
-> **수정됨**(2026-12-28, #80). 원인, 수정 내용, 결과: `fix/80-max-data-timer.md`
+> **수정됨**(2026-12-29, #80). 원인, 수정 내용, 결과: `fix/80-max-data-timer.md`
