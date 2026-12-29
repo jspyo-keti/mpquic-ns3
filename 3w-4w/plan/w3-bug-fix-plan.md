@@ -147,5 +147,5 @@ python3 run_sweep.py --group w3-check --seeds 1 --out results/20261223_fix/01-41
 - [x] IP 조각이 생기지 않는다(17,333 → 0)
 
 ## 5. 끝난 뒤
-- [x] 5-seed 280회와 `ho_mbb` 70회를 다시 돌려 새 기준선을 만든다. 350회 모두 완료, `results/20261229_w3_handover_fix`(2026-12-29). 수정 전 결과(`20261222_w3_handover`)와 비교: `../docs/experiment/bug-fix-before-after.md`
+- [x] 5-seed 280회와 `ho_mbb` 70회를 다시 돌려 새 기준선을 만든다. 350회 모두 완료, `results/20261229_w3_handover_fix+viz`(2026-12-29). 수정 전 결과(`20261222_w3_handover`)와 비교: `../docs/experiment/bug-fix-before-after.md`
 - [ ] 버그 문서, 세미나 자료, 주간 보고에 수정 결과를 반영한다
