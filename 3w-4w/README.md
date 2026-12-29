@@ -1,6 +1,6 @@
 # 3w-4w: 핸드오버 사전 점검 (3주차 STEP 1)
 
-브랜치 `feat/w3-w4-handover`. 1~2주차 기준선은 `1w-2w/` (`1w-2w/baseline/baseline.csv`).
+브랜치: 버그 수정 전 `feat/w3-w4-handover`, 수정 후 `feat/w3-w4-handover-fix`(이 폴더). 1~2주차 기준선은 `1w-2w/` (`1w-2w/baseline/baseline.csv`).
 시뮬레이터 버그는 고치지 않은 채 3주차 결과를 만들었고(`results/20261222_*`), 2026-12-23부터 이슈별로 수정한다(`plan/w3-bug-fix-plan.md`).
 
 ## 문서

@@ -742,6 +742,17 @@ protected:
   void SetReTxTimeout (uint8_t pathId);
 
   /**
+   * \brief Set the timer of a path after a packet with data was sent on it
+   *
+   * A packet of stream 0 (MAX_DATA, PATH_ABANDON) leaves a running timer as it is (RFC 6298, section 5.1). A side
+   * that sends nothing else would otherwise restart it with every MAX_DATA and never notice that the path is dead.
+   *
+   * \param pathId the path
+   * \param streamZero true if the packet carries stream 0
+   */
+  void SetReTxTimeoutAfterSend (uint8_t pathId, bool streamZero);
+
+  /**
    * \brief Handle what happens in case of an RTO
    */
   void ReTxTimeout (uint8_t pathId);

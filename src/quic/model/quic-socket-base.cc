@@ -1318,8 +1318,9 @@ QuicSocketBase::SendDataPacket (SequenceNumber32 packetNumber, uint32_t maxSize,
     }
 
   Ptr<Packet> p;
+  const bool streamZero = m_txBuffer->GetNumFrameStream0InBuffer () > 0;
 
-  if (m_txBuffer->GetNumFrameStream0InBuffer () > 0)
+  if (streamZero)
     {
       p = m_txBuffer->NextStream0Sequence (packetNumber, pathId);
       NS_ABORT_MSG_IF (p == 0, "No packet for stream 0 in the buffer!");
@@ -1429,10 +1430,22 @@ QuicSocketBase::SendDataPacket (SequenceNumber32 packetNumber, uint32_t maxSize,
     }
   if (!isAckOnly)
     {
-      SetReTxTimeout (pathId);
+      SetReTxTimeoutAfterSend (pathId, streamZero);
     }
 
   return sz;
+}
+
+void
+QuicSocketBase::SetReTxTimeoutAfterSend (uint8_t pathId, bool streamZero)
+{
+  Ptr<QuicSocketState> tcb = m_subflows[pathId]->m_tcb;
+  // the timer of the handshake (type 0) does nothing once the connection is open: it is always replaced
+  if (streamZero && m_socketState == OPEN && tcb->m_lossDetectionAlarm.IsRunning () && tcb->m_alarmType != 0)
+    {
+      return;
+    }
+  SetReTxTimeout (pathId);
 }
 
 /// Exponential backoff: d * 2^count, at most 60 s (RFC 6298, section 2.5) unless d is longer.
