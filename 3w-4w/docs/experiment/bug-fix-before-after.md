@@ -6,14 +6,14 @@
 | | 수정 전 | 수정 후 |
 |---|---|---|
 | 브랜치 | `feat/w3-w4-handover` (`ccf0834`) | `feat/w3-w4-handover-fix` |
-| 결과 폴더 | `results/20261222_w3_handover` | `results/20261229_w3_handover_fix` |
+| 결과 폴더 | `results/20261222_w3_handover` | `results/20261229_w3_handover_fix+viz` |
 | 실행 | 7종 × 시나리오 8개 × seed 1~5 = 280회 | 같은 280회 + `ho_mbb` 70회 |
 | 패킷 크기 | 1,460 B | 1,400 B (#49, 사용자 결정) |
 
 그림: `results/20261229_w3_before_after/before_after.png`
 
 ```bash
-python3 plot_before_after.py results/20261222_w3_handover results/20261229_w3_handover_fix -o results/20261229_w3_before_after/before_after.png
+python3 plot_before_after.py results/20261222_w3_handover results/20261229_w3_handover_fix+viz -o results/20261229_w3_before_after/before_after.png
 ```
 
 ## 결과
