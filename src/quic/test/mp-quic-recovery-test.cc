@@ -162,6 +162,30 @@ private:
   }
 };
 
+/// #92: the timers of a path without an RTT sample start from the initial RTT, not from 0.
+class TimerWithoutSampleTestCase : public TestCase
+{
+public:
+  TimerWithoutSampleTestCase () : TestCase ("Loss detection timer without an RTT sample")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<TimerTestSocket> socket = CreateObject<TimerTestSocket> ();
+    socket->Prepare (Seconds (0), Seconds (0));
+    NS_TEST_ASSERT_MSG_EQ (socket->m_tcb->m_kDefaultInitialRtt, MilliSeconds (333), "RFC 9002, section 6.2.2");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (0, 0), 499.5, 1e-3, "TLP = 1.5 initial RTT");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 0), 999, 1e-3, "RTO = initial RTT + 4 x half of it");
+    socket->m_tcb->m_smoothedRtt = MilliSeconds (40);       // first sample
+    socket->m_tcb->m_rttVar = MilliSeconds (20);
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (0, 0), 60, 1e-3, "TLP = 1.5 SRTT");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 0), 200, 1e-3, "RTO, lower limit");
+    Simulator::Destroy ();
+  }
+};
+
 /// #43: a lost packet is found although the largest acknowledged number belongs to an ACK-only packet.
 class LossByNumberTestCase : public TestCase
 {
@@ -462,6 +486,7 @@ public:
     AddTestCase (new RttEstimateTestCase<QuicCongestionOps> ("NewReno"), TestCase::QUICK);
     AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
     AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
+    AddTestCase (new TimerWithoutSampleTestCase, TestCase::QUICK);
     AddTestCase (new LossByNumberTestCase, TestCase::QUICK);
     AddTestCase (new FailedPathTestCase, TestCase::QUICK);
     AddTestCase (new OliaAlphaTestCase, TestCase::QUICK);
