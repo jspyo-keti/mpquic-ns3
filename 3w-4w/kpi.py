@@ -24,7 +24,8 @@ end_type / end_detail: how the run ended (end_state); "incomplete" in runs.csv m
   completed    all data reached the server application
   early_close  connection closed although the application is missing data: nothing in flight, nothing sent any more
   stalled      connection open, application received nothing in the last END_S; end_detail: timer_off = a path has
-               unacknowledged data and no loss timer (nothing will resend it), timer_on = the timer keeps running
+               unacknowledged data and no loss timer (nothing will resend it; a path that is being closed does
+               not count), timer_on = the timer keeps running
   time_limit   application still receiving in the last END_S: too slow for maxSimTime
   crashed      program error;  killed = wall clock limit of run_sweep.py
 A stall is the state at the end of the simulation, not a proof that the run would never recover.

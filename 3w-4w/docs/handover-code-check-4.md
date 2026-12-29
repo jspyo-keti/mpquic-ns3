@@ -36,7 +36,7 @@
 | 경로별 수신 바이트 | 없음 | Trace 불가, 우회 가능 | FlowMonitor rxBytes, 누적과 샘플 간격당 속도 | `rx_bytes`(구간), `rx_bytes_total`, `inst_thr_mbps` |
 | SRTT | 없음(`m_smoothedRtt`는 일반 멤버, 값도 정수 나눗셈 버그) | Trace 불가, 직접 읽기 가능 | `m_tcb->m_smoothedRtt` 직접 읽기 + `TcpSocketState` `RTT` Trace로 EWMA 재계산 | `srtt_ms`(2026-12-28부터 `m_smoothedRtt`), `rtt_last_ms` |
 | cwnd | `TcpSocketState` `CongestionWindow`(경로별 `m_tcb`) | 가능 | `m_tcb->m_cWnd` 주기적으로 읽기(같은 값) | `cwnd_bytes` |
-| in-flight | `TcpSocketState` `BytesInFlight`(호출될 때만 갱신) | 부분 | 송신 버퍼 `BytesInFlight(k)` 직접 계산(서브플로우가 Active일 때만, 그 전에는 경로 목록이 없음) | `inflight_bytes` |
+| in-flight | `TcpSocketState` `BytesInFlight`(호출될 때만 갱신) | 부분 | 송신 버퍼 `BytesInFlight(k)` 직접 계산(서브플로우가 Active가 된 뒤부터. 2026-12-29부터 닫는 중에도 계산, 그 전에는 경로 목록이 없음) | `inflight_bytes` |
 | 손실 수 | 없음 | Trace 불가, 우회 가능 | 병목에서 실제로 버려진 패킷을 원인·방향별로 셈: 링크 손실·단절은 병목 장치 `PhyRxDrop`, 큐 드롭은 라우터의 큐 디스크(FqCoDel, `Ipv4AddressHelper`가 기본 설치) `Drop`과 장치 큐 `Drop` | `loss_pkts`(구간, 데이터 방향 합계), `drop_data_pkts_total`, `drop_ack_pkts_total`, `qdrop_data_pkts_total`, `qdrop_ack_pkts_total` |
 | 재전송 수 | 없음 | Trace 불가, 우회 가능 | 클라이언트 IPv4 `SendOutgoing` Trace에서 STREAM 오프셋이 이미 보낸 범위 안이면 재전송으로 셈 | `retrans_pkts`(구간), `retrans_pkts_total`, `retrans_frames_total`, `retrans_bytes_total` |
 | 서브플로우 상태 | 없음(`m_subflowState`는 `TracedValue`지만 TypeId에 등록 안 됨) | Trace 불가, 직접 읽기 가능 | `m_subflowState` 직접 읽기. src가 Validating·Active만 쓰고 Closing·Closed로 바꾸는 코드가 없음 | `subflow_state` |
