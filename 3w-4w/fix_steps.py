@@ -5,6 +5,7 @@
 
 Reads fix_steps.json (order, issue, record in docs/fix/, note) and <folder>/<step>/{runs.csv,baseline-handover.csv}. Writes
   <folder>/<step>/README.md    problem and code change (from docs/fix/), result against the step before
+  <folder>/<step>/cause.png    the value that the fix changes directly, before and after (fix_metrics.py)
   <folder>/<step>/compare.png  completion times of the step before and of this step
   <folder>/README.md, steps.png   all steps on one page
 Steps that were not run yet are skipped.
@@ -19,6 +20,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import fix_metrics  # noqa: E402
 import plot_before_after as pba  # noqa: E402
 from plot_style import _EVENT, END_KO, use_korean_font  # noqa: E402
 
@@ -92,7 +94,7 @@ def ends(d):
     return ", ".join("%s %d" % (END_KO.get(e, e or "?"), n) for e, n in d["end"].value_counts().items())
 
 
-def step_readme(step, prev, a, b, folder):
+def step_readme(step, prev, a, b, folder, cause=()):
     out = ["# %s. %s" % (step["name"][:2], step["title"]), ""]
     if prev is None:
         out += ["버그를 고치기 전 코드다(`%s`, 브랜치 `feat/w3-w4-handover`). 이후 단계는 여기에 수정을 하나씩 쌓는다." % step["commit"], ""]
@@ -107,7 +109,9 @@ def step_readme(step, prev, a, b, folder):
                 "- 앞 단계: `../%s/`. 앞 단계까지의 수정이 모두 들어 있다." % prev["name"], "- 자세한 기록: `3w-4w/docs/fix/%s`" % step["record"], "",
                 "## 고치기 전의 문제", "", section(rec, "문제"), "", "## 무엇을 고쳤나", ""]
         out += [x for x in (section(rec, "동작"), section(rec, "수정")) if x]
-        out += ["", "## 고친 뒤의 결과", ""]
+        if cause:
+            out += ["", "## 고친 값이 어떻게 달라졌나", ""] + list(cause)
+        out += ["", "## 전송 결과가 어떻게 달라졌나", ""]
         if step.get("note"):
             out += ["**%s**" % step["note"], ""]
         out += result_table(a, b) + ["", "그림: `compare.png` (회색 = 앞 단계, 초록 = 이 단계)"]
@@ -119,7 +123,7 @@ def step_readme(step, prev, a, b, folder):
     (folder / "README.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def overview(steps, data, folder):
+def overview(steps, data, folder, causes=()):
     ev = [e for e in EVENT_KO if any(cell(d, e) for d in data)]
     seeds = sorted(set().union(*[set(d["seed"]) for d in data]))
     out = ["# 버그 수정 단계별 재실행", "", "수정 전 코드부터 버그를 하나씩 고쳐 가며 같은 조건으로 다시 돌린 결과다. 수정은 **누적**된다.",
@@ -132,6 +136,9 @@ def overview(steps, data, folder):
             "-" if x is None else "%d/%d, %s" % (x[0], x[1], sec(x[2])) for x in c), s.get("note") or ""))
     out += ["", "- 완료 횟수가 다른 단계끼리는 완료 시간 중앙값을 바로 비교할 수 없다. 같은 조건끼리 비교한 값은 각 단계의 README에 있다.",
             "- seed가 %d개라 스케줄러의 우열은 판단하지 않는다." % len(seeds)] if len(seeds) < 5 else [""]
+    if causes:
+        out += ["", "## 단계마다 직접 바뀐 값", "", "고친 코드가 바로 바꾸는 값이다. 숫자는 따로 적지 않았으면 해당 시나리오 실행의 중앙값이고, 그림과 자세한 값은 각 폴더의 `cause.png`, `README.md`에 있다.",
+                "", "| 단계 | 앞 단계 → 이 단계 |", "|---|---|"] + ["| [%s](%s/README.md) | %s |" % (s["name"], s["name"], c) for s, c in zip(steps[1:], causes)]
     (folder / "README.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
     fig, ax = plt.subplots(figsize=(3.4 + 2.1 * len(ev), 1.2 + 0.52 * len(steps)))
@@ -169,12 +176,18 @@ def main():
     steps = json.loads((HERE / "fix_steps.json").read_text(encoding="utf-8"))
     steps = [s for s in steps if (folder / s["name"] / "baseline-handover.csv").exists()]
     data = [load(folder / s["name"]) for s in steps]
+    causes = []
     for i, (s, d) in enumerate(zip(steps, data)):
         prev = steps[i - 1] if i else None
-        step_readme(s, prev, data[i - 1] if i else None, d, folder / s["name"])
+        cause = []
+        if prev:
+            cause, short = fix_metrics.report(s["issue"], folder / prev["name"], folder / s["name"],
+                                              ("앞 단계 (%s)" % prev["name"][:2], "이 단계 (%s)" % s["name"][:2]), folder / s["name"] / "cause.png")
+            causes.append(short)
+        step_readme(s, prev, data[i - 1] if i else None, d, folder / s["name"], cause)
         if prev:
             pba.draw(data[i - 1], d, ("앞 단계 (%s)" % prev["name"][:2], "이 단계 (%s)" % s["name"][:2]), folder / s["name"] / "compare.png")
-    overview(steps, data, folder)
+    overview(steps, data, folder, causes)
     print("%d steps -> %s" % (len(steps), folder / "README.md"))
 
 
