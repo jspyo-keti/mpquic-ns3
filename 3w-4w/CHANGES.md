@@ -3053,3 +3053,14 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `docs/experiment/bug-fix-before-after.md` | 비교 결과(새 파일) |
 
 시뮬레이션 코드는 바뀌지 않는다.
+
+## 닫힌 경로의 점 표시와 전송 중 데이터 (브랜치 fix/viz-path-close, 2026-12-29)
+
+| 파일 | before | after |
+|---|---|---|
+| `netsim_packets.py` | 닫기 전에 보낸 패킷의 점이 20배 늘린 시간으로 계속 날아가, P0를 닫은 뒤 약 2.8초까지 화면에 남음 | 닫는 시점(먼저 도착한 패킷)이나 실제 도착 시각(닫은 뒤 도착한 패킷)에 맞춰 도착하고 사라짐 |
+| `timeseries.cc` | 경로가 `Active`가 아니면 `inflight_bytes` = 0 | 닫는 중(`Closeing`)에는 ACK를 기다리는 실제 양 |
+| `log_columns.py`(`timer_off`), `kpi.py`, `plot_3panel.py` | 전송 중 데이터가 있고 타이머가 꺼져 있으면 멈춤(타이머 꺼짐) | 닫는 중인 경로는 타이머가 없는 것이 정상이므로 제외 |
+
+- `ho_mbb` 70회를 다시 돌려 `results/20261229_w3_handover_fix`에 반영했다. 완료 시간, 수신량, 패킷 지연은 모두 같고 시계열은 닫는 중인 P0의 `inflight_bytes`만 달라졌다.
+- 경로를 닫지 않는 시나리오의 화면과 값은 그대로다.
