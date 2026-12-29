@@ -3064,3 +3064,13 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 
 - `ho_mbb` 70회를 다시 돌려 `results/20261229_w3_handover_fix+viz`에 반영했다. 완료 시간, 수신량, 패킷 지연은 모두 같고 시계열은 닫는 중인 P0의 `inflight_bytes`만 달라졌다.
 - 경로를 닫지 않는 시나리오의 화면과 값은 그대로다.
+
+## 버그 수정 단계별 재실행 (브랜치 feat/w3-fix-steps, 2026-12-29)
+
+| 파일 | 내용 |
+|---|---|
+| `fix_steps.py`, `fix_steps.json`, `tests/test_fix_steps.py` | 단계별 README, 비교 그림, 전체 요약을 만드는 스크립트와 단계 목록(새 파일) |
+
+- 결과 폴더: `results/20261229_w3_fix_steps+viz/`. 수정 전(`ccf0834`)부터 머지한 순서대로 수정을 쌓은 18단계다.
+- 단계마다 그 시점의 `src/quic`과 `scratch`를 쓰고, 기록 형식을 맞추려고 `timeseries.cc`만 최신 것을 쓴다.
+- 시뮬레이션 코드는 바뀌지 않는다.

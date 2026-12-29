@@ -20,11 +20,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import plot_before_after as pba  # noqa: E402
-from plot_style import END_KO, use_korean_font  # noqa: E402
+from plot_style import _EVENT, END_KO, use_korean_font  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 KEY = ["scenario", "scheduler", "seed"]
-EVENT_KO = {"none": "정상", "ho_fade": "H1 점진 열화", "ho_blackout": "H2 급단절", "ho_mbb_emul": "H3 MBB 흉내", "ho_mbb": "H3 MBB"}
+EVENT_KO = {e: _EVENT[e] for e in pba.EVENTS}
 
 
 def section(text, title):

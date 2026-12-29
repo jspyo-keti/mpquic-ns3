@@ -41,6 +41,7 @@
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `fix_compare.py` | 버그 수정 전후의 sweep 폴더 2개를 비교(종료 유형, 완료 시간, 앱 수신량) |
 | `plot_before_after.py` | sweep 폴더 2개를 한 장으로 비교(시나리오별 완료 횟수와 완료 시간)와 표 |
+| `fix_steps.py`, `fix_steps.json` | 버그를 하나씩 고쳐 가며 돌린 결과 폴더에 단계별 README(문제, 코드 전후, 결과), 비교 그림, 전체 요약(`README.md`, `steps.png`)을 만듦 |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
