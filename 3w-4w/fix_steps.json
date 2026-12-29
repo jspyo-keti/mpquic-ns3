@@ -1,0 +1,20 @@
+[
+  {"name": "00-before", "commit": "ccf0834", "title": "수정 전", "what": "없음 (기준)", "note": ""},
+  {"name": "01-51-path-id", "commit": "785ba9e", "issue": 51, "record": "51-path-id.md", "title": "#51 경로 번호", "what": "스케줄러와 Trace가 활성 경로의 순번 대신 경로 번호를 쓴다", "note": ""},
+  {"name": "02-41-olia-init", "commit": "02c651e", "issue": 41, "record": "41-olia-init.md", "title": "#41 변수 초기화", "what": "초기화되지 않은 OLIA·Peekaboo 변수를 0으로 시작한다", "note": ""},
+  {"name": "03-44-retx-copy", "commit": "514380d", "issue": 44, "record": "44-retx-copy.md", "title": "#44 재전송에 쌓이는 ACK", "what": "저장한 패킷의 복사본을 보내 옛 ACK가 쌓이지 않는다", "note": ""},
+  {"name": "04-45-rx-offset", "commit": "8258395", "issue": 45, "record": "45-rx-offset.md", "title": "#45 수신 버퍼 데이터 유실", "what": "수신 버퍼가 순서 번호를 보고 꺼낸다", "note": ""},
+  {"name": "05-57-retx-size", "commit": "b541542", "issue": 57, "record": "57-retx-size.md", "title": "#57 재전송 패킷 크기", "what": "손실된 데이터를 한 패킷으로 합치지 않고 나눠 보낸다", "note": ""},
+  {"name": "06-46-srtt", "commit": "39d9f26", "issue": 46, "record": "46-srtt.md", "title": "#46 SRTT 계산", "what": "SRTT·RTTVAR의 계수가 0이 되던 정수 나눗셈을 고친다", "note": ""},
+  {"name": "07-47-timer-ops", "commit": "7ef0e7d", "issue": 47, "record": "47-timer-ops.md", "title": "#47 타이머 계산식", "what": "RTO 간격(XOR → 거듭제곱)과 TLP 1.5배를 바로잡는다", "note": ""},
+  {"name": "08-42-timer-off", "commit": "156398b", "issue": 42, "record": "42-timer-off.md", "title": "#42 단절 뒤 타이머 꺼짐", "what": "미확인 데이터가 있으면 타이머가 꺼지지 않고, 탐색 패킷은 cwnd에 막히지 않는다", "note": ""},
+  {"name": "09-43-timer-restart", "commit": "8c7b7a8", "issue": 43, "record": "43-timer-restart.md", "title": "#43 ACK마다 밀리는 타이머", "what": "새로 확인된 데이터가 있을 때만 타이머를 다시 건다", "note": ""},
+  {"name": "10-67-path-failover", "commit": "f56662e", "issue": 67, "record": "67-path-failover.md", "title": "#67 끊긴 경로의 데이터 이동", "what": "끊긴 경로의 미확인 데이터를 다른 경로로 다시 보낸다", "note": ""},
+  {"name": "11-61-olia-alpha", "commit": "bbaabce", "issue": 61, "record": "61-olia-alpha.md", "title": "#61 OLIA 경로 사이 조정", "what": "OLIA의 alpha를 초안대로 계산하고, 줄여야 할 때 줄인다", "note": ""},
+  {"name": "12-48-olia-stalled", "commit": "1b42c4f", "issue": 48, "record": "48-olia-stalled.md", "title": "#48 멈춘 경로가 남는 OLIA 합계", "what": "응답 없는 경로를 OLIA 계산에서 뺀다", "note": ""},
+  {"name": "13-50-mp-ack", "commit": "d3c2b94", "issue": 50, "record": "50-mp-ack.md", "title": "#50 불필요한 MP_ACK", "what": "ACK에 대한 ACK와 중복 MP_ACK를 보내지 않는다", "note": ""},
+  {"name": "14-49-packet-size", "commit": "c66e6db", "issue": 49, "record": "49-packet-size.md", "title": "#49 IP 조각화", "what": "패킷 크기를 1,460 B에서 1,400 B로 줄여 IP 조각을 없앤다", "note": ""},
+  {"name": "15-75-ho-mbb", "commit": "64656e1", "issue": 75, "record": "75-ho-mbb.md", "title": "#75 경로 추가·제거", "what": "실행 중 경로를 추가하고 PATH_ABANDON으로 닫는다", "note": ""},
+  {"name": "16-80-max-data-timer", "commit": "6a274b3", "issue": 80, "record": "80-max-data-timer.md", "title": "#80 MAX_DATA와 타이머", "what": "MAX_DATA를 보내도 끊김 감지 타이머를 다시 시작하지 않는다", "note": ""},
+  {"name": "17-81-path-drain", "commit": "3c7ce29", "issue": 81, "record": "81-path-drain.md", "title": "#81 닫는 경로의 남은 패킷", "what": "늦게 온 패킷을 다른 경로로 ACK하고 3 PTO 뒤에 닫는다", "note": ""}
+]
