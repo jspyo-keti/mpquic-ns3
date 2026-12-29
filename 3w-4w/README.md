@@ -21,6 +21,7 @@
 | `docs/handover-code-check-bug.md` | 코드 이상 1~16번(재현 조건, 원인, 영향, 수정안, GitHub 이슈 번호). 10~13번은 3주차 5-seed 실행에서, 14~15번은 발표 자료의 추가 확인 항목에서, 16번은 최종 결과 검증에서 옴 |
 | `docs/experiment/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
 | `docs/experiment/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
+| `docs/experiment/bug-fix-before-after.md` | 버그 수정 전과 후의 5-seed 비교(완료 횟수, 완료 시간, 어느 수정이 효과를 냈나) |
 | `docs/report/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
 | `docs/report/w3-weekly-report.md` | 3주차 주간 보고 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
@@ -39,6 +40,7 @@
 | `plot_style.py` | 그림의 색, 국문 이름, 글꼴(한글 맑은 고딕, 영문·숫자 Times New Roman). `C:/Windows/Fonts/`의 `malgun.ttf`, `malgunbd.ttf`, `times*.ttf`를 `fonts/`에 복사해야 한다(git에는 넣지 않음). 처음 그릴 때 두 글꼴을 합친 `fonts/_TimesMalgun-*.ttf`를 만든다(약 16초) |
 | `log_columns.py` | Layer A·B의 열 이름과 순서, `timeseries.csv` 읽기(예전 형식 포함) |
 | `fix_compare.py` | 버그 수정 전후의 sweep 폴더 2개를 비교(종료 유형, 완료 시간, 앱 수신량) |
+| `plot_before_after.py` | sweep 폴더 2개를 한 장으로 비교(시나리오별 완료 횟수와 완료 시간)와 표 |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
