@@ -333,6 +333,11 @@ public:
   void DropProbes (uint8_t pathId, uint32_t keep = 0);
 
   /**
+   * Discard acknowledged data from the sent list
+   */
+  void CleanSentList (uint8_t pathId);
+
+  /**
    * \brief Put a copy of the data of a sent packet at the front of the queue
    *
    * \param item the packet
@@ -424,10 +429,6 @@ public:
 private:
   typedef std::list<Ptr<QuicSocketTxItem> > QuicTxPacketList;      //!< container for data stored in the buffer
 
-  /**
-   * Discard acknowledged data from the sent list
-   */
-  void CleanSentList (uint8_t pathId);
 
 
   QuicTxPacketList m_streamZeroList;       //!< List of waiting stream 0 packets with additional info

@@ -64,6 +64,19 @@ public:
     SetReTxTimeout (0);
   }
 
+  /// ACK of the packets first..last of a path
+  void ReceiveAck (uint8_t pathId, uint32_t first, uint32_t last)
+  {
+    std::vector<uint32_t> gaps, blocks;
+    if (first > 1)
+      {
+        gaps.push_back (first - 1);
+        blocks.push_back (0);
+      }
+    QuicSubheader sub = QuicSubheader::CreateMpAck (last, 0, last, gaps, blocks, pathId);
+    OnReceivedAckFrame (sub);
+  }
+
   void ReceiveAbandon (uint8_t pathId)
   {
     QuicSubheader sub = QuicSubheader::CreatePathAbandon (pathId, 0);
@@ -75,7 +88,10 @@ public:
   Ptr<QuicSocketTxBuffer> Buffer () { return m_txBuffer; }
   uint8_t Control () { return ControlPath (); }
   void AfterSend (uint8_t pathId, bool streamZero) { SetReTxTimeoutAfterSend (pathId, streamZero); }
-  void Alarm (uint8_t pathId) { SetReTxTimeout (pathId); }
+  uint8_t AckOn (uint8_t pathId) { return AckPath (pathId); }
+  Time Pto () { return GetPathClosePto (); }
+  void Move (uint8_t pathId) { MoveDataOfClosingPath (pathId); }
+  void Finish (uint8_t pathId) { FinishPathClose (pathId); }
 };
 
 } // namespace
@@ -177,7 +193,7 @@ private:
   std::map<uint8_t, Time> m_pathRtt;
 };
 
-/// #75: a closed path carries nothing, its data moves to another path and the peer is told.
+/// #75, #81: a closed path carries nothing new, what is in flight may still arrive, and the peer is told.
 class PathAbandonTestCase : public TestCase
 {
 public:
@@ -194,29 +210,102 @@ private:
     NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->AppSize (), 0, "all data is in flight on path 0");
     s->AbandonPath (0);
     NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closeing, "waits for the PATH_ABANDON of the peer");
-    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (0), false, "no data left on path 0");
-    NS_TEST_ASSERT_MSG_GT (s->Buffer ()->AppSize (), 2000, "the data waits for path 1");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (0), true, "the data in flight can still arrive");
+    NS_TEST_ASSERT_MSG_LT (s->Buffer ()->AppSize (), 10, "only the PATH_ABANDON waits");
     NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->GetNumFrameStream0InBuffer (), 1, "one PATH_ABANDON to send");
     NS_TEST_ASSERT_MSG_EQ (s->Tcb (0)->m_lossDetectionAlarm.IsRunning (), false, "timer of path 0 is off");
     NS_TEST_ASSERT_MSG_EQ (s->GetActiveSubflows ().size (), 1, "the scheduler sees one path");
     NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->GetActiveSubflows ()[0]->m_flowId, 1, "it is path 1");
     s->ReceiveAbandon (0);
-    NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closed, "the peer has answered");
+    NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closeing, "the state is kept for 3 PTOs");
     NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->GetNumFrameStream0InBuffer (), 1, "no second PATH_ABANDON");
+    s->Finish (0);
+    NS_TEST_ASSERT_MSG_EQ (s->State (0), MpQuicSubFlow::Closed, "closed for good");
+    NS_TEST_ASSERT_MSG_EQ (s->Buffer ()->HasUnacked (0), false, "no data left on path 0");
+    NS_TEST_ASSERT_MSG_GT (s->Buffer ()->AppSize (), 2000, "what was never acknowledged is lost");
 
     // the peer
     Ptr<AbandonTestSocket> r = CreateObject<AbandonTestSocket> ();
     r->Prepare (2);
     r->ReceiveAbandon (0);
-    NS_TEST_ASSERT_MSG_EQ (r->State (0), MpQuicSubFlow::Closed, "closed at once");
+    NS_TEST_ASSERT_MSG_EQ (r->State (0), MpQuicSubFlow::Closeing, "late packets of path 0 can still be acknowledged");
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) r->AckOn (0), 1, "their ACK goes out on path 1");
+    NS_TEST_ASSERT_MSG_EQ ((uint32_t) r->AckOn (1), 1, "as the ACK of path 1");
     NS_TEST_ASSERT_MSG_EQ (r->Buffer ()->GetNumFrameStream0InBuffer (), 1, "answers with a PATH_ABANDON");
-    NS_TEST_ASSERT_MSG_EQ (r->Buffer ()->HasUnacked (0), false, "no data left on path 0 of the peer");
 
     // the only path cannot be closed
     Ptr<AbandonTestSocket> o = CreateObject<AbandonTestSocket> ();
     o->Prepare (1);
     o->AbandonPath (0);
     NS_TEST_ASSERT_MSG_EQ (o->State (0), MpQuicSubFlow::Active, "the only path stays open");
+    Simulator::Destroy ();
+  }
+};
+
+/// #81: data in flight on a path that is being closed.
+class PathDrainTestCase : public TestCase
+{
+public:
+  PathDrainTestCase () : TestCase ("PATH_ABANDON: data in flight")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    // everything arrives: nothing is sent again
+    Ptr<AbandonTestSocket> a = CreateObject<AbandonTestSocket> ();
+    a->Prepare (2);
+    const uint32_t cWnd = a->Tcb (0)->m_cWnd;
+    a->AbandonPath (0);
+    const uint32_t frame = a->Buffer ()->AppSize ();       // the PATH_ABANDON
+    a->ReceiveAck (0, 1, 2);
+    NS_TEST_ASSERT_MSG_EQ (a->Buffer ()->HasUnacked (0), false, "both packets have arrived");
+    NS_TEST_ASSERT_MSG_EQ (a->Buffer ()->AppSize (), frame, "nothing is sent again");
+    a->Move (0);
+    NS_TEST_ASSERT_MSG_EQ (a->Buffer ()->AppSize (), frame, "nor after one PTO");
+    NS_TEST_ASSERT_MSG_EQ (a->Tcb (0)->m_cWnd, cWnd, "no congestion control on a path that is being closed");
+    NS_TEST_ASSERT_MSG_EQ (a->Tcb (0)->m_lossDetectionAlarm.IsRunning (), false, "and no timer");
+
+    // packet 1 is missing: it alone is sent again after one PTO
+    Ptr<AbandonTestSocket> b = CreateObject<AbandonTestSocket> ();
+    b->Prepare (2);
+    const uint32_t first = 1000;
+    b->AbandonPath (0);
+    b->ReceiveAck (0, 2, 2);
+    NS_TEST_ASSERT_MSG_EQ (b->Buffer ()->HasUnacked (0), true, "packet 1 can still arrive");
+    NS_TEST_ASSERT_MSG_EQ (b->Buffer ()->AppSize (), frame, "one missing packet is no loss yet");
+    b->Move (0);
+    NS_TEST_ASSERT_MSG_EQ (b->Buffer ()->HasUnacked (0), false, "it does not wait longer");
+    const uint32_t waiting = b->Buffer ()->AppSize ();
+    NS_TEST_ASSERT_MSG_GT (waiting, frame, "its data goes to path 1");
+    NS_TEST_ASSERT_MSG_LT (waiting, frame + first + 1, "and nothing else");
+    NS_TEST_ASSERT_MSG_EQ (b->Buffer ()->SentListIsEmpty (), true, "packet 2 does not keep the connection open");
+    b->ReceiveAck (0, 1, 2);
+    NS_TEST_ASSERT_MSG_EQ (b->Buffer ()->AppSize (), waiting, "a later ACK of path 0 changes nothing");
+
+    // the reordering threshold shows the loss at once
+    Ptr<AbandonTestSocket> c = CreateObject<AbandonTestSocket> ();
+    c->Prepare (2);
+    c->AbandonPath (0);
+    c->ReceiveAck (0, 10, 10);                    // an ACK-only packet, number 10
+    NS_TEST_ASSERT_MSG_EQ (c->Buffer ()->HasUnacked (0), false, "both packets are lost");
+    NS_TEST_ASSERT_MSG_GT (c->Buffer ()->AppSize (), 2000, "their data goes to path 1 without waiting");
+
+    // PTO: the largest one of the paths, without paths that are closed
+    Ptr<AbandonTestSocket> d = CreateObject<AbandonTestSocket> ();
+    d->Prepare (3);
+    for (uint8_t k = 0; k < 3; k++)
+      {
+        d->Tcb (k)->m_smoothedRtt = MilliSeconds (100 * (k + 1));
+        d->Tcb (k)->m_rttVar = MilliSeconds (10);
+        d->Tcb (k)->m_maxAckDelay = MilliSeconds (25);
+      }
+    NS_TEST_ASSERT_MSG_EQ (d->Pto (), MilliSeconds (365), "SRTT + 4 RTTVAR + delay of the ACK of path 2");
+    d->AbandonPath (2);
+    NS_TEST_ASSERT_MSG_EQ (d->Pto (), MilliSeconds (365), "path 2 still counts");
+    d->Finish (2);
+    NS_TEST_ASSERT_MSG_EQ (d->Pto (), MilliSeconds (265), "path 2 is closed");
     Simulator::Destroy ();
   }
 };
@@ -240,6 +329,7 @@ private:
     s->Tcb (0)->m_pathFailed = false;
     s->AbandonPath (0);
     NS_TEST_ASSERT_MSG_EQ ((uint32_t) s->Control (), 1, "path 0 is closed");
+    s->Finish (0);                       // nothing of path 0 is in flight any more
 
     // the packet is tracked on the path that sends it
     s->Buffer ()->NextStream0Sequence (SequenceNumber32 (1), 1);
@@ -307,6 +397,7 @@ public:
     AddTestCase (new PathIdSchedulerTestCase (MpQuicScheduler::FIXED_RATIO, "FixedRatio"), TestCase::QUICK);
     AddTestCase (new PathIdTraceTestCase, TestCase::QUICK);
     AddTestCase (new PathAbandonTestCase, TestCase::QUICK);
+    AddTestCase (new PathDrainTestCase, TestCase::QUICK);
     AddTestCase (new ControlPathTestCase, TestCase::QUICK);
     AddTestCase (new StreamZeroTimerTestCase, TestCase::QUICK);
   }
