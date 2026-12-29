@@ -68,6 +68,7 @@ SCHED_ORDER = [s for s in SCHEDULERS if s != "FixedRatio"]   # "all" = the 7 of 
 # parameters) are passed on every run with the week 1-2 values 200 / 0 from scenarios.json defaults.
 PROGRAM_ARGS = ["profile", "scenario", "hoStart", "hoDur", "dataSize", "maxSimTime", "commStart", "CcType",
                 "BLambda", "BVar", "ratio", "ratioAt"]
+ATTR = "ns3::"      # --set ns3::<class>::<attribute>=<value>: default of an ns-3 attribute, passed on as it is
 
 COMMON_COLUMNS = ["scenario", "scheduler", "scheduler_id", "seed", "status", "wall_s", "returncode", "note", "cmd"]
 # summary.csv columns (design doc 6.2). Its "scenario" (the program scenario, e.g. ho_fade) is stored as
@@ -159,9 +160,10 @@ def load_scenarios(path=None):
 
 
 def build_args(scen, sid, seed):
-    """Program arguments (without the executable): PROGRAM_ARGS in order, then --SchedulerType, --Seed."""
+    """Program arguments (without the executable): PROGRAM_ARGS in order, --SchedulerType, --Seed, attributes."""
     p = scen["params"]
-    return [f"--{k}={p[k]}" for k in PROGRAM_ARGS if k in p] + [f"--SchedulerType={sid}", f"--Seed={seed}"]
+    return [f"--{k}={p[k]}" for k in PROGRAM_ARGS if k in p] + [f"--SchedulerType={sid}", f"--Seed={seed}"] \
+        + [f"--{k}={v}" for k, v in p.items() if k.startswith(ATTR)]
 
 
 def viz_args(params):
@@ -415,7 +417,8 @@ def main():
                          "files for every run; the default result folder gets the suffix +viz")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone "
-                         f"(profile/scenario only on entries that do not set them, e.g. ho_fade)")
+                         f"(profile/scenario only on entries that do not set them, e.g. ho_fade), "
+                         f"or an ns-3 attribute, e.g. ns3::MpQuicScheduler::FullPacketWindow=true")
     ap.add_argument("--dry-run", action="store_true", help="print every command, run nothing")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
@@ -452,8 +455,8 @@ def main():
     overrides = {}
     for kv in a.set:
         k, v = kv.split("=", 1)
-        if k not in PROGRAM_ARGS:
-            raise SystemExit(f"--set {k}: not one of {PROGRAM_ARGS}")
+        if k not in PROGRAM_ARGS and not k.startswith(ATTR):
+            raise SystemExit(f"--set {k}: not one of {PROGRAM_ARGS} and not an attribute ({ATTR}...)")
         overrides[k] = parse_value(v)
     check_label_overrides(names, overrides)
     scheds = SCHED_ORDER if a.schedulers == ["all"] else a.schedulers

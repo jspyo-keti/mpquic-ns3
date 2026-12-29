@@ -104,6 +104,14 @@ class ArgsAndGroupsTest(unittest.TestCase):
             self.assertEqual(len(jobs), 2 * 4 * 7 * len(seeds))
             self.assertEqual(unsup, [])
 
+    def test_set_attribute(self):
+        key = "ns3::MpQuicScheduler::FullPacketWindow"
+        jobs, _ = run_sweep.make_jobs(["wifi5g_none"], self.scen, ["MinRTT"], [1], {key: "true", "BLambda": 1}, supported={1})
+        args = run_sweep.build_args(jobs[0]["scen"], 1, 1)
+        self.assertEqual(args[-1], "--ns3::MpQuicScheduler::FullPacketWindow=true")
+        self.assertIn("--BLambda=1", args)
+        self.assertEqual(run_sweep.default_tag(["g"], [], {key: "true"}), "g+ns3__MpQuicScheduler__FullPacketWindow=true")
+
     def test_fixed_ratio_scheduler(self):
         self.assertEqual(run_sweep.SCHEDULERS["FixedRatio"], 7)
         self.assertNotIn("FixedRatio", run_sweep.SCHED_ORDER)      # --schedulers all stays the 7 of week 1-2

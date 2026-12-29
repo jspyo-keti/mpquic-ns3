@@ -23,6 +23,7 @@
 #include "ns3/object.h"
 #include "ns3/log.h"
 #include "ns3/uinteger.h"
+#include "ns3/boolean.h"
 #include "ns3/double.h"
 #include "ns3/trace-source-accessor.h"
 #include "ns3/nstime.h"
@@ -90,6 +91,12 @@ MpQuicScheduler::GetTypeId (void)
                    StringValue ("50:50"),
                    MakeStringAccessor (&MpQuicScheduler::SetTargetRatio, &MpQuicScheduler::GetTargetRatio),
                    MakeStringChecker ())
+    .AddAttribute ("FullPacketWindow",
+                   "MIN_RTT, BLEST, ECF, PEEKABOO: the fast path is usable only if its window has room for a full packet; "
+                   "false = any byte left (upstream), although the socket then sends nothing",
+                   BooleanValue (false),
+                   MakeBooleanAccessor (&MpQuicScheduler::m_fullPacketWindow),
+                   MakeBooleanChecker ())
      
   ;
   return tid;
@@ -182,6 +189,12 @@ MpQuicScheduler::PathId (uint8_t i) const
   return m_subflows[i]->m_flowId;
 }
 
+bool
+MpQuicScheduler::HasWindow (uint8_t i) const
+{
+  return m_socket->AvailableWindow (PathId (i)) >= (m_fullPacketWindow ? m_socket->GetSegSize () : 1);
+}
+
 std::vector<double>
 MpQuicScheduler::RoundRobin()
 {
@@ -233,7 +246,7 @@ MpQuicScheduler::MinRtt()
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
+  if (HasWindow (fastPathId)){
     m_lastUsedPathId = fastPathId;
   }else {
     m_lastUsedPathId = slowPathId;
@@ -287,7 +300,7 @@ MpQuicScheduler::Blest() //only allow two subflows
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
+  if (HasWindow (fastPathId)){
     m_lastUsedPathId = fastPathId;
   } else {
     double_t rtts = rttS.GetSeconds()/rttF.GetSeconds();
@@ -342,7 +355,7 @@ MpQuicScheduler::Ecf() //only allow two subflows
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
+  if (HasWindow (fastPathId)){
     m_lastUsedPathId = fastPathId;
   }else {
     uint32_t k = m_socket->GetBytesInBuffer();
@@ -612,7 +625,7 @@ MpQuicScheduler::Peekaboo()
     fastPathId = 0;
   }
 
-  if (m_socket->AvailableWindow (PathId (fastPathId)) > 0){
+  if (HasWindow (fastPathId)){
     m_lastUsedPathId = fastPathId;
   }else {
     for (int i = 0; i < 2; i++){

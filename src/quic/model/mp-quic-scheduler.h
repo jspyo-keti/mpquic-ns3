@@ -80,6 +80,7 @@ private:
   
   std::vector <Ptr<MpQuicSubFlow>> m_subflows;   //!< active paths only
   SchedulerType_t m_schedulerType;
+  bool m_fullPacketWindow;
 
 
   std::vector<double> RoundRobin();
@@ -92,6 +93,7 @@ private:
   std::vector<double> MinRttMulti();
   std::vector<double> FixedRatio();
   uint8_t PathId (uint8_t i) const;   //!< path id of position i in m_subflows
+  bool HasWindow (uint8_t i) const;   //!< room in the window of active path i, see FullPacketWindow
   double PathSrtt (uint8_t i);        //!< scheduler-side smoothed RTT [s] of active path i (0 = no sample yet)
 
   std::vector <double> m_schedSrtt;   //!< EWMA(7/8) of m_lastRtt, index = path id
