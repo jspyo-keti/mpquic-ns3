@@ -96,7 +96,7 @@ def step_readme(step, prev, a, b, folder):
     out = ["# %s. %s" % (step["name"][:2], step["title"]), ""]
     if prev is None:
         out += ["버그를 고치기 전 코드다(`%s`, 브랜치 `feat/w3-w4-handover`). 이후 단계는 여기에 수정을 하나씩 쌓는다." % step["commit"], ""]
-        out += ["## 결과", "", "| 시나리오 | 완료 | 받은 데이터 | 완료 시간 중앙값 (완료한 실행만) |", "|---|---|---|---|"]
+        out += ["## 결과", ""] + (["**%s**" % step["note"], ""] if step.get("note") else []) + ["| 시나리오 | 완료 | 받은 데이터 | 완료 시간 중앙값 (완료한 실행만) |", "|---|---|---|---|"]
         for e, ko in EVENT_KO.items():
             y = cell(b, e)
             if y:
