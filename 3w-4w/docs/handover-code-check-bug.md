@@ -30,6 +30,7 @@
 | 16 | 스트림 수신 버퍼 | `quic-stream-rx-buffer.cc` 172~222, `quic-stream-base.cc` 478 | 순서대로 앱에 전달 | 순서 번호를 보지 않고 맨 앞부터 꺼냄 → **데이터 유실**, 잘못된 내용 전달 | 코드, 실행(1개 조건, 3회) | [#45](https://github.com/jspyo-keti/mpquic-ns3/issues/45) |
 | 17 | 재전송 패킷 크기 | `quic-socket-base.cc` `DoRetransmit` | 패킷 하나는 최대 크기까지 | 손실된 데이터를 모두 합쳐 한 패킷으로 보냄(7,310 B) → IP 조각 여러 개 | 코드, 실행(1개 조건) | [#57](https://github.com/jspyo-keti/mpquic-ns3/issues/57) |
 | 18 | OLIA 경로 사이 조정 | `quic-socket-base.cc` `GetOliaAlpha`, `mp-quic-congestion-ops.cc` `OnPacketAckedCC` | 좋은 경로의 cwnd를 키우고 가장 큰 cwnd를 줄임 | 경로 0이 항상 "cwnd가 가장 큰 경로"에 들고, 줄여야 할 때도 늘림 → **P0 cwnd가 작아지면 회복이 어려움** | 코드, 실행 | [#61](https://github.com/jspyo-keti/mpquic-ns3/issues/61) |
+| 19 | `MAX_DATA`와 손실 감지 타이머 | `quic-socket-base.cc` `SendDataPacket` | 응답이 없으면 만료 | `MAX_DATA`를 보낼 때마다 다시 걸림 → **서버가 끊긴 경로를 알아채지 못하고 계속 보냄**(#67 뒤에 드러남) | 코드, 실행 | [#80](https://github.com/jspyo-keti/mpquic-ns3/issues/80) |
 
 ### 실행 확인 조건
 
@@ -657,3 +658,7 @@ mpquic-sched-lab --profile=wifi5g --scenario=ho_fade --hoStart=2.0 --hoDur=2.0 -
 ## 18. OLIA: 경로 사이 조정이 일어나지 않음
 
 > **수정됨**(2026-12-28, #61). 원인, 수정 내용, 결과: `fix/61-olia-alpha.md`
+
+## 19. MAX_DATA가 손실 감지 타이머를 계속 다시 시작함
+
+> **수정됨**(2026-12-28, #80). 원인, 수정 내용, 결과: `fix/80-max-data-timer.md`

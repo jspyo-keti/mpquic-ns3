@@ -3025,3 +3025,12 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 
 - 시뮬레이터 값을 남긴 이유: EWMA는 RTT가 **바뀔 때만** 갱신됐다(`TracedValue`). 같은 RTT가 반복되면 멈춘다. wifi5g `ho_mbb_emul` EAT의 P1은 3.0초에 RTT 표본 66 ms, EWMA 160 ms, 시뮬레이터 값 98 ms였다.
 - 시뮬레이션 동작은 바뀌지 않는다.
+
+## #80 MAX_DATA와 끊김 감지 타이머 (브랜치 fix/80-max-data-timer)
+
+| 파일 | before | after |
+|---|---|---|
+| `src/quic/model/quic-socket-base.{h,cc}` | 패킷을 보낼 때마다 타이머를 다시 건다 | stream 0 패킷은 돌고 있는 타이머를 그대로 둔다(`SetReTxTimeoutAfterSend`) |
+| `src/quic/test/mp-quic-path-id-test.cc` | - | `StreamZeroTimerTestCase` |
+
+이유와 비교 결과: `docs/fix/80-max-data-timer.md`
