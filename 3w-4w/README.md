@@ -22,6 +22,7 @@
 | `docs/experiment/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
 | `docs/experiment/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `docs/experiment/bug-fix-before-after.md` | 버그 수정 전과 후의 5-seed 비교(완료 횟수, 완료 시간, 어느 수정이 효과를 냈나) |
+| `docs/experiment/olia-vs-newreno.md` | 혼잡 제어 비교(EAT, 5-seed): 완료 시간, 창이 커지는 속도, 차이의 원인 |
 | `docs/report/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
 | `docs/report/w3-weekly-report.md` | 3주차 주간 보고 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
