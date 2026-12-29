@@ -167,6 +167,7 @@ protected:
   virtual void OnRetransmissionTimeoutVerified (Ptr<TcpSocketState> tcb);
 
   bool m_inCCAvoid;
+  bool m_increasePerByte {false};    //!< attribute IncreasePerByte (#91)
 
 };
 

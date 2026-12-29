@@ -48,6 +48,12 @@ MpQuicCongestionOps::GetTypeId (void)
     .SetParent<QuicCongestionOps> ()
     .SetGroupName ("Internet")
     .AddConstructor<MpQuicCongestionOps> ()
+    .AddAttribute ("IncreasePerByte",
+                   "Congestion avoidance: change the window for every acknowledged packet, in proportion to its size "
+                   "(OLIA draft); false = by one packet per ACK, however many packets it acknowledges (upstream)",
+                   BooleanValue (false),
+                   MakeBooleanAccessor (&MpQuicCongestionOps::m_increasePerByte),
+                   MakeBooleanChecker ())
   ;
   return tid;
 }
@@ -60,7 +66,8 @@ MpQuicCongestionOps::MpQuicCongestionOps (void)
 
 MpQuicCongestionOps::MpQuicCongestionOps (
   const MpQuicCongestionOps& sock)
-  : QuicCongestionOps (sock)
+  : QuicCongestionOps (sock),
+    m_increasePerByte (sock.m_increasePerByte)
 {
   NS_LOG_FUNCTION (this);
 }
@@ -128,7 +135,7 @@ MpQuicCongestionOps::OnAckReceived (Ptr<TcpSocketState> tcb,
         {
           m_inCCAvoid = false;
           OnPacketAcked (tcb, (*it), alpha, sum_rate);
-          if (m_inCCAvoid)
+          if (m_inCCAvoid && !m_increasePerByte)
           {
             return;
           }
@@ -241,7 +248,8 @@ MpQuicCongestionOps::OnPacketAckedCC (Ptr<TcpSocketState> tcb,
                         + alpha/(tcbd->m_cWnd/tcbd->m_segmentSize);
         // the increase is negative if alpha moves traffic to another path
         // the window is an integer: keep what is below 1 byte, otherwise small changes never add up
-        double bytes = increase*tcbd->m_segmentSize + tcbd->m_cWndFraction;
+        const uint32_t acked = m_increasePerByte ? ackedPacket->m_packet->GetSize () : tcbd->m_segmentSize;
+        double bytes = increase*acked + tcbd->m_cWndFraction;
         tcbd->m_cWndFraction = bytes - std::floor (bytes);
         int64_t cWnd = (int64_t) tcbd->m_cWnd.Get () + (int64_t) std::floor (bytes);
         tcbd->m_cWnd = (uint32_t) std::max (cWnd, (int64_t) tcbd->m_kMinimumWindow);

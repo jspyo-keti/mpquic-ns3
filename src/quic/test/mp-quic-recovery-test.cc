@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "ns3/test.h"
+#include "ns3/boolean.h"
 #include "ns3/packet.h"
 #include "ns3/simulator.h"
 #include "ns3/mp-quic-subflow.h"
@@ -354,6 +355,23 @@ public:
     item->m_packet = Create<Packet> (1000);
     OnPacketAckedCC (tcb, item, alpha, sumRate);
   }
+
+  /// One ACK frame that acknowledges n packets of the given size
+  void AckFrame (Ptr<QuicSocketState> tcb, uint32_t n, uint32_t size, double alpha, double sumRate)
+  {
+    std::vector<Ptr<QuicSocketTxItem> > acked;
+    for (uint32_t i = n; i > 0; i--)       // from the highest packet number to the lowest
+      {
+        Ptr<QuicSocketTxItem> item = Create<QuicSocketTxItem> ();
+        item->m_packetNumber = SequenceNumber32 (10 + i);
+        item->m_packet = Create<Packet> (size);
+        item->m_acked = true;
+        acked.push_back (item);
+      }
+    std::vector<uint32_t> none;
+    QuicSubheader ack = QuicSubheader::CreateAck (99, 0, 0, none, none);      // 99: no RTT sample
+    OnAckReceived (tcb, ack, acked, 0, alpha, sumRate);
+  }
 };
 
 /// #61: a negative alpha makes the window smaller, but not smaller than the minimum.
@@ -424,6 +442,47 @@ private:
   }
 };
 
+/// #91: with IncreasePerByte the growth depends on the acknowledged bytes, not on the number of ACK frames.
+class OliaPerByteTestCase : public TestCase
+{
+public:
+  OliaPerByteTestCase () : TestCase ("OLIA: window change per ACK frame and per acknowledged byte")
+  {
+  }
+
+private:
+  /// Window after `frames` ACK frames for `n` packets each
+  uint32_t Window (bool perByte, uint32_t frames, uint32_t n, uint32_t size, bool slowStart = false)
+  {
+    Ptr<QuicSocketState> tcb = CreateObject<QuicSocketState> ();
+    tcb->m_segmentSize = 1000;
+    tcb->m_kMinimumWindow = 2000;
+    tcb->m_ssThresh = slowStart ? 1000000 : 2000;
+    tcb->m_lastRtt = MilliSeconds (50);
+    tcb->m_cWnd = 100000;
+    Ptr<OliaOps> made = CreateObject<OliaOps> ();
+    made->SetAttribute ("IncreasePerByte", BooleanValue (perByte));
+    Ptr<OliaOps> ops = CopyObject<OliaOps> (made);        // as Fork does
+    for (uint32_t i = 0; i < frames; i++)
+      {
+        ops->AckFrame (tcb, n, size, 10, 1e9);            // 10 / 100 segments = 100 bytes per packet
+      }
+    return tcb->m_cWnd.Get ();
+  }
+
+  virtual void DoRun (void)
+  {
+    NS_TEST_ASSERT_MSG_EQ_TOL (Window (false, 1, 1, 1000), 100100, 1, "upstream, 1 packet");
+    NS_TEST_ASSERT_MSG_EQ_TOL (Window (false, 1, 3, 1000), 100100, 1, "upstream, 3 packets: the same");
+    NS_TEST_ASSERT_MSG_EQ_TOL (Window (true, 1, 1, 1000), 100100, 1, "per byte, 1 packet");
+    NS_TEST_ASSERT_MSG_EQ_TOL (Window (true, 1, 3, 1000), 100300, 2, "per byte, 3 packets");
+    NS_TEST_ASSERT_MSG_EQ (Window (true, 3, 1, 1000), Window (true, 1, 3, 1000), "3 ACK frames or one");
+    NS_TEST_ASSERT_MSG_EQ_TOL (Window (true, 1, 1, 100), 100010, 1, "a small packet counts less");
+    NS_TEST_ASSERT_MSG_EQ (Window (false, 1, 3, 1000, true), 103000, "slow start, upstream");
+    NS_TEST_ASSERT_MSG_EQ (Window (true, 1, 3, 1000, true), 103000, "slow start: unchanged");
+  }
+};
+
 /// #48: a path that does not answer takes no part in the coupling.
 class OliaStalledPathTestCase : public TestCase
 {
@@ -467,6 +526,7 @@ public:
     AddTestCase (new OliaAlphaTestCase, TestCase::QUICK);
     AddTestCase (new OliaDecreaseTestCase, TestCase::QUICK);
     AddTestCase (new OliaSmallChangeTestCase, TestCase::QUICK);
+    AddTestCase (new OliaPerByteTestCase, TestCase::QUICK);
     AddTestCase (new OliaStalledPathTestCase, TestCase::QUICK);
   }
 };
