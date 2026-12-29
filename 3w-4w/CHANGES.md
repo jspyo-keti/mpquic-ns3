@@ -2996,7 +2996,7 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 | `tests/test_netsim_packets.py` | - | 동시에 64개가 넘을 때 점의 색과 경로가 맞는지 시험 |
 
 - 지연이 큰 `ho_mbb_emul`에서만 나타났다(seed 1 결과 56개 중 14개). 표시만 틀렸고 시뮬레이션 결과는 맞다.
-- `20261228_w3_handover_seed1+viz`의 `netsim_pkts.json` 56개를 새로 만들었다.
+- `20261228_w3_handover_seed1+viz`의 `netsim_pkts.json` 56개를 새로 만들었다(폴더는 2026-12-29에 정리, 지금은 `20261229_w3_handover_fix+viz`).
 
 ## H3 `ho_mbb`: 실행 중 경로 추가와 제거 (#75, 브랜치 feat/75-ho-mbb)
 
