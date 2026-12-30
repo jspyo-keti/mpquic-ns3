@@ -10,7 +10,7 @@ Examples
   python3 run_sweep.py --group w3-check --seeds 1-5                  # week 3 check (8 x 7 x 5 = 280 runs)
   python3 run_sweep.py --group w3-sens --seeds 1-5                   # ho_blackout hoDur sensitivity
   python3 run_sweep.py --scenarios ho_fade --schedulers MinRTT --seeds 1 --set profile=wifi5g
-  python3 run_sweep.py --group w3-check --seeds 1 --viz              # + NetSimulyzer/NetAnim files per run
+  python3 run_sweep.py --group w3-check --seeds 1 --viz              # + NetSimulyzer files per run
   python3 run_sweep.py --list                                        # show scenarios/schedulers
   python3 run_sweep.py --group w3-check --seeds 1 --dry-run          # print every command only
 
@@ -85,7 +85,8 @@ COLUMNS = COMMON_COLUMNS + [SUMMARY_RENAME.get(c, c) for c in SUMMARY_COLUMNS
 # files kept for every run; everything else (stdout/stderr, ...) only with --keep-raw or when the run failed
 KEEP_ALWAYS = ["summary.csv", "events.csv", "timeseries.csv", "scheduler*-rx.txt", "scheduler*-paths.txt"]
 # --viz: visualization files, also kept. They do not change the simulation result.
-VIZ_FILES = ["netsim.json", "netsim_pkts.json", "netsim-tx.csv", "anim.xml"]
+VIZ_FILES = ["netsim.json", "netsim_pkts.json", "netsim-tx.csv"]
+VIZ_ARGS = ["--netsim=netsim.json"]      # no NetAnim: run the program with --anim=anim.xml for that
 
 
 # ---------------------------------------------------------------- helpers
@@ -164,14 +165,6 @@ def build_args(scen, sid, seed):
     p = scen["params"]
     return [f"--{k}={p[k]}" for k in PROGRAM_ARGS if k in p] + [f"--SchedulerType={sid}", f"--Seed={seed}"] \
         + [f"--{k}={v}" for k, v in p.items() if k.startswith(ATTR)]
-
-
-def viz_args(params):
-    """--viz arguments: NetSimulyzer JSON of the whole run and NetAnim XML from 0.5 s before the first
-    event to 1.5 s after hoStart + hoDur (blackout recovery and the end of P0 in ho_mbb and ho_mbb_emul are inside)."""
-    start, dur = float(params.get("hoStart", 2.0)), float(params.get("hoDur", 2.0))
-    return ["--netsim=netsim.json", "--anim=anim.xml", f"--animStart={max(0.0, start - 0.5):g}",
-            f"--animStop={start + dur + 1.5:g}"]
 
 
 def make_jobs(names, scen_all, scheds, seeds, overrides=None, done=(), supported=None, enum_names=None):
@@ -263,7 +256,7 @@ def run_one(job, keep_raw, raw_root, timeout, viz=False):
     scen_name, scen, sched, sid, seed = job["scenario"], job["scen"], job["scheduler"], job["sid"], job["seed"]
     prog = scen.get("program", DEFAULT_PROGRAM)
     exe = program_path(prog)
-    args = [str(exe)] + build_args(scen, sid, seed) + (viz_args(scen["params"]) if viz else [])
+    args = [str(exe)] + build_args(scen, sid, seed) + (VIZ_ARGS if viz else [])
     row = {"scenario": scen_name, "scheduler": sched, "scheduler_id": sid, "seed": seed,
            "cmd": " ".join([prog] + args[1:])}
     env = dict(os.environ)
@@ -413,8 +406,8 @@ def main():
                     help="keep every file of every run (summary.csv, events.csv, timeseries.csv, scheduler*-rx.txt, "
                          "scheduler*-paths.txt are always kept; failed/timeout runs are kept whole)")
     ap.add_argument("--viz", action="store_true",
-                    help="also write and keep NetSimulyzer (netsim.json, netsim_pkts.json) and NetAnim (anim.xml) "
-                         "files for every run; the default result folder gets the suffix +viz")
+                    help="also write and keep NetSimulyzer files (netsim.json, netsim_pkts.json) for every run; "
+                         "the default result folder gets the suffix +viz")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help=f"override a program argument for all scenarios, one of {PROGRAM_ARGS}, e.g. --set profile=drone "
                          f"(profile/scenario only on entries that do not set them, e.g. ho_fade), "
@@ -497,7 +490,7 @@ def main():
     if a.dry_run:
         for j in jobs:
             print("  ", j["scen"].get("program", DEFAULT_PROGRAM), " ".join(build_args(j["scen"], j["sid"], j["seed"])
-                                                                               + (viz_args(j["scen"]["params"]) if a.viz else [])))
+                                                                               + (VIZ_ARGS if a.viz else [])))
         return 0
 
     out.mkdir(parents=True, exist_ok=True)
