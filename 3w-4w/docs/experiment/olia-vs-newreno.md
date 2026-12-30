@@ -1,7 +1,7 @@
 # 혼잡 제어 비교: OLIA와 NewReno (EAT)
 
 - 실행: 2026-12-29. 스케줄러 EAT, 시나리오 10개 × seed 1~5 × 혼잡 제어 2종 = 100회. 모두 완료
-- 결과: `results/20261229_w3_cc_eat_olia+viz/`, `results/20261229_w3_cc_eat_newreno+viz/`. 그림: `results/20261229_w3_olia_vs_newreno/`
+- 원본 결과와 그림은 2026-12-30에 삭제했다. 다시 만들려면: `run_sweep.py --group w3-check --group w3-mbb --schedulers EAT --seeds 1-5 --set CcType=<1: OLIA, 0: NewReno> --viz --out <폴더>`. OLIA 쪽은 완료 시간이 같은 `results/20261229_w3_handover_fix+viz/`의 EAT 50회로 볼 수 있다.
 - 코드: `5f96835`(속성 `FullPacketWindow`는 끔). 혼잡 제어(`--CcType`)만 다르다. OLIA 50회의 완료 시간은 `20261229_w3_handover_fix+viz`의 EAT 50회와 모두 같다.
 
 ## 결과
