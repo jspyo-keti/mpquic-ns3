@@ -3094,3 +3094,9 @@ RTT 비교 실험은 저장소 밖 복사본에서 `topology.cc`의 P1 지연만
 ```
 
 `run_sweep.py --set`이 ns-3 속성(`ns3::...`)도 받는다. 결과와 주의할 점: `docs/fix/90-packet-window.md`
+
+## #92 초기 RTT, #97 서버의 RTT (2026-12-30)
+
+- `quic-socket-base.cc` `SetReTxTimeout`: RTT 표본이 없으면 0 대신 초기 RTT(333 ms, 전에는 기본값 100 ms이고 여기서는 쓰지 않음)로 계산한다.
+- `quic-socket-base.cc` `OnReceivedAckFrame`: stream 0만 확인한 ACK에서도 RTT를 잰다. `quic-congestion-ops.h`의 `UpdateRtt`를 public으로 옮겼다.
+- 모든 시나리오의 결과가 바뀐다. 전후 코드, 비교, 주의할 점: `docs/fix/92-initial-rtt.md`, `docs/fix/97-server-rtt.md`

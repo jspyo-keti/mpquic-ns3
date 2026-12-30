@@ -162,6 +162,99 @@ private:
   }
 };
 
+/// #92: the timers of a path without an RTT sample start from the initial RTT, not from 0.
+class TimerWithoutSampleTestCase : public TestCase
+{
+public:
+  TimerWithoutSampleTestCase () : TestCase ("Loss detection timer without an RTT sample")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    Ptr<TimerTestSocket> socket = CreateObject<TimerTestSocket> ();
+    socket->Prepare (Seconds (0), Seconds (0));
+    NS_TEST_ASSERT_MSG_EQ (socket->m_tcb->m_kDefaultInitialRtt, MilliSeconds (333), "RFC 9002, section 6.2.2");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (0, 0), 499.5, 1e-3, "TLP = 1.5 initial RTT");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 0), 999, 1e-3, "RTO = initial RTT + 4 x half of it");
+    socket->m_tcb->m_smoothedRtt = MilliSeconds (40);       // first sample
+    socket->m_tcb->m_rttVar = MilliSeconds (20);
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (0, 0), 60, 1e-3, "TLP = 1.5 SRTT");
+    NS_TEST_ASSERT_MSG_EQ_TOL (socket->AlarmMs (2, 0), 200, 1e-3, "RTO, lower limit");
+    Simulator::Destroy ();
+  }
+};
+
+/// Socket without a node that has sent one frame of stream 0 on path 0, like a server that only receives.
+class ReceiverTestSocket : public QuicSocketBase
+{
+public:
+  void Prepare (Ptr<QuicCongestionOps> ops)
+  {
+    m_socketState = OPEN;
+    m_quicCongestionControlLegacy = false;
+    Ptr<MpQuicSubFlow> s = CreateObject<MpQuicSubFlow> ();
+    s->m_flowId = 0;
+    s->m_subflowState = MpQuicSubFlow::Active;
+    SubflowInsert (s);
+    m_tcb = s->m_tcb;
+    InitializeScheduling ();
+    SetCongestionControlAlgorithm (ops);
+    m_txBuffer->Add (StreamFrame (0, 0, 10));
+    m_txBuffer->NextStream0Sequence (SequenceNumber32 (1), 0);
+  }
+
+  void Ack (uint32_t largest)
+  {
+    std::vector<uint32_t> none;
+    QuicSubheader ack = QuicSubheader::CreateMpAck (largest, 0, largest, none, none, 0);
+    OnReceivedAckFrame (ack);
+  }
+
+  Ptr<QuicSocketState> m_tcb;
+};
+
+/// #97: an ACK that covers only stream 0 gives an RTT sample and leaves the window as it is.
+class RttOfReceiverTestCase : public TestCase
+{
+public:
+  RttOfReceiverTestCase () : TestCase ("RTT sample of a socket that only sends on stream 0")
+  {
+  }
+
+private:
+  virtual void DoRun (void)
+  {
+    m_socket = CreateObject<ReceiverTestSocket> ();
+    m_socket->Prepare (CreateObject<MpQuicCongestionOps> ());
+    m_cWnd = m_socket->m_tcb->m_cWnd.Get ();
+    Simulator::Schedule (MilliSeconds (40), &RttOfReceiverTestCase::First, this);
+    Simulator::Schedule (MilliSeconds (90), &RttOfReceiverTestCase::Repeated, this);
+    Simulator::Run ();
+    Simulator::Destroy ();
+    m_socket = 0;
+  }
+
+  void First ()
+  {
+    m_socket->Ack (1);
+    NS_TEST_ASSERT_MSG_EQ (m_socket->m_tcb->m_lastRtt.Get (), MilliSeconds (40), "last RTT");
+    NS_TEST_ASSERT_MSG_EQ (m_socket->m_tcb->m_smoothedRtt, MilliSeconds (40), "SRTT of the first sample");
+    NS_TEST_ASSERT_MSG_EQ (m_socket->m_tcb->m_rttVar, MilliSeconds (20), "RTTVAR of the first sample");
+    NS_TEST_ASSERT_MSG_EQ (m_socket->m_tcb->m_cWnd.Get (), m_cWnd, "the window does not change");
+  }
+
+  void Repeated ()
+  {
+    m_socket->Ack (1);      // nothing new is acknowledged
+    NS_TEST_ASSERT_MSG_EQ (m_socket->m_tcb->m_smoothedRtt, MilliSeconds (40), "no sample from a repeated ACK");
+  }
+
+  Ptr<ReceiverTestSocket> m_socket;
+  uint32_t m_cWnd;
+};
+
 /// #43: a lost packet is found although the largest acknowledged number belongs to an ACK-only packet.
 class LossByNumberTestCase : public TestCase
 {
@@ -462,6 +555,8 @@ public:
     AddTestCase (new RttEstimateTestCase<QuicCongestionOps> ("NewReno"), TestCase::QUICK);
     AddTestCase (new RttEstimateTestCase<MpQuicCongestionOps> ("OLIA"), TestCase::QUICK);
     AddTestCase (new TimerDurationTestCase, TestCase::QUICK);
+    AddTestCase (new TimerWithoutSampleTestCase, TestCase::QUICK);
+    AddTestCase (new RttOfReceiverTestCase, TestCase::QUICK);
     AddTestCase (new LossByNumberTestCase, TestCase::QUICK);
     AddTestCase (new FailedPathTestCase, TestCase::QUICK);
     AddTestCase (new OliaAlphaTestCase, TestCase::QUICK);

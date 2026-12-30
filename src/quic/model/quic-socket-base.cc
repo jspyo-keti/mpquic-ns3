@@ -194,7 +194,7 @@ QuicSocketBase::GetTypeId (void)
                    MakeTimeAccessor (&QuicSocketState::m_kDelayedAckTimeout),
                    MakeTimeChecker ())
     .AddAttribute ("kDefaultInitialRtt", "The default RTT used before an RTT sample is taken",
-                   TimeValue (MilliSeconds (100)),
+                   TimeValue (MilliSeconds (333)),
                    MakeTimeAccessor (&QuicSocketState::m_kDefaultInitialRtt),
                    MakeTimeChecker ())
     .AddAttribute ("InitialSlowStartThreshold",
@@ -403,7 +403,7 @@ QuicSocketState::GetTypeId (void)
                    MakeTimeChecker ())
     .AddAttribute ("kDefaultInitialRtt",
                    "The default RTT used before an RTT sample is taken",
-                   TimeValue (MilliSeconds (100)),
+                   TimeValue (MilliSeconds (333)),
                    MakeTimeAccessor (&QuicSocketState::m_kDefaultInitialRtt),
                    MakeTimeChecker ())
     .AddAttribute ("kMaxPacketsReceivedBeforeAckSend",
@@ -449,7 +449,7 @@ QuicSocketState::QuicSocketState ()
     m_alarmType (0),
     m_nextAlarmTrigger (Seconds (100)),
     m_kDefaultInitialRtt (
-      MilliSeconds (100)),
+      MilliSeconds (333)),
     m_kMaxPacketsReceivedBeforeAckSend (20)
 {
   m_lossDetectionAlarm.Cancel ();
@@ -1484,6 +1484,11 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
       m_subflows[pathId]->m_tcb->m_lossTime = Simulator::Now () + m_subflows[pathId]->m_tcb->m_kTimeReorderingFraction * m_subflows[pathId]->m_tcb->m_smoothedRtt;
     }
 
+  // Without an RTT sample the timers start from the initial RTT (RFC 9002, sections 5.3 and 6.2.2), not from 0
+  const bool noSample = m_subflows[pathId]->m_tcb->m_smoothedRtt.IsZero ();
+  const Time srtt = noSample ? m_subflows[pathId]->m_tcb->m_kDefaultInitialRtt : m_subflows[pathId]->m_tcb->m_smoothedRtt;
+  const Time rttVar = noSample ? m_subflows[pathId]->m_tcb->m_kDefaultInitialRtt / 2 : m_subflows[pathId]->m_tcb->m_rttVar;
+
   Time alarmDuration;
   // Handshake packets are outstanding
   if (m_socketState == CONNECTING_CLT || m_socketState == CONNECTING_SVR)
@@ -1514,14 +1519,14 @@ QuicSocketBase::SetReTxTimeout (uint8_t pathId)
     {
       NS_LOG_LOGIC ("m_subflows[pathId]->m_tcb->m_tlpCount < m_subflows[pathId]->m_tcb->m_kMaxTLPs");
       // Tail Loss Probe
-      alarmDuration = std::max (3 * m_subflows[pathId]->m_tcb->m_smoothedRtt / 2 + m_subflows[pathId]->m_tcb->m_maxAckDelay,
+      alarmDuration = std::max (3 * srtt / 2 + m_subflows[pathId]->m_tcb->m_maxAckDelay,
                                 m_subflows[pathId]->m_tcb->m_kMinTLPTimeout);
       m_subflows[pathId]->m_tcb->m_alarmType = 2;
     }
   else
     {
       NS_LOG_LOGIC ("RTO");
-      alarmDuration = m_subflows[pathId]->m_tcb->m_smoothedRtt + 4 * m_subflows[pathId]->m_tcb->m_rttVar
+      alarmDuration = srtt + 4 * rttVar
                     + m_subflows[pathId]->m_tcb->m_maxAckDelay;
       alarmDuration = std::max (alarmDuration, m_subflows[pathId]->m_tcb->m_kMinRTOTimeout);
       // A failed path is only probed, with one packet each time, while another path carries the data: no backoff,
@@ -2668,6 +2673,16 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
         }
       m_scheduler->PeekabooReward(pathId, lastAckTime);
       lastAckTime = Now();
+    }
+  else if (!m_quicCongestionControlLegacy && !ackedPackets.empty ()
+           && ackedPackets.at (0)->m_packetNumber.GetValue () == largestAcknowledged)
+    {
+      // Only frames of stream 0 were acknowledged, e.g. the MAX_DATA of a receiver. They are not counted as bytes in
+      // flight and do not change the window, but they give an RTT sample (RFC 9002, section 5.1).
+      Ptr<QuicSocketState> tcb = m_subflows[pathId]->m_tcb;
+      tcb->m_lastRtt = Now () - ackedPackets.at (0)->m_lastSent;
+      DynamicCast<QuicCongestionOps> (m_congestionControl)->UpdateRtt (tcb, tcb->m_lastRtt, MicroSeconds (sub.GetAckDelay ()));
+      m_lastRtt = tcb->m_lastRtt;
     }
   else
     {
