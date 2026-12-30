@@ -117,9 +117,6 @@ public:
    */
   virtual void OnPacketsLost (Ptr<TcpSocketState> tcb, std::vector<Ptr<QuicSocketTxItem> > lostPackets);
 
-protected:
-  // QuicCongestionControl Draft10
-
   /**
    * \brief Method called to update the Rtt. It updates the quantities in the tcb.
    *
@@ -128,6 +125,9 @@ protected:
    * \param ackDelay the ack delay
    */
   void UpdateRtt (Ptr<TcpSocketState> tcb, Time latestRtt, Time ackDelay);
+
+protected:
+  // QuicCongestionControl Draft10
 
   /**
    * \brief Method called when a packet is acked. It process the acked packet and updates

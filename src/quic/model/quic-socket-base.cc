@@ -2674,6 +2674,16 @@ QuicSocketBase::OnReceivedAckFrame (QuicSubheader &sub)
       m_scheduler->PeekabooReward(pathId, lastAckTime);
       lastAckTime = Now();
     }
+  else if (!m_quicCongestionControlLegacy && !ackedPackets.empty ()
+           && ackedPackets.at (0)->m_packetNumber.GetValue () == largestAcknowledged)
+    {
+      // Only frames of stream 0 were acknowledged, e.g. the MAX_DATA of a receiver. They are not counted as bytes in
+      // flight and do not change the window, but they give an RTT sample (RFC 9002, section 5.1).
+      Ptr<QuicSocketState> tcb = m_subflows[pathId]->m_tcb;
+      tcb->m_lastRtt = Now () - ackedPackets.at (0)->m_lastSent;
+      DynamicCast<QuicCongestionOps> (m_congestionControl)->UpdateRtt (tcb, tcb->m_lastRtt, MicroSeconds (sub.GetAckDelay ()));
+      m_lastRtt = tcb->m_lastRtt;
+    }
   else
     {
       NS_LOG_INFO ("Received an ACK to ack an ACK");
