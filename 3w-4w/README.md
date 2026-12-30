@@ -22,6 +22,7 @@
 | `docs/experiment/fixed-ratio-check.md` | 고정 비율 스케줄러(ID 7) 검증: 목표와 실제 비율, 괴리 원인(TLP, cwnd/RTT, OLIA) |
 | `docs/experiment/none-baseline-check.md` | `none` 기준선 점검(스케줄러 7종 seed 1, MinRTT·MinRTT-multi·RR seed 1~5), 해석 규칙 |
 | `docs/experiment/bug-fix-before-after.md` | 버그 수정 전과 후의 5-seed 비교(완료 횟수, 완료 시간, 어느 수정이 효과를 냈나) |
+| `docs/experiment/olia-vs-newreno.md` | 혼잡 제어 비교(EAT, 5-seed): 완료 시간, 창이 커지는 속도, 차이의 원인 |
 | `docs/report/w3-seminar.md` | 3주차 중간 세미나: 코드 제약, 5-seed 결과, 워크스루, 문헌 2편, 합의 안건 |
 | `docs/report/w3-weekly-report.md` | 3주차 주간 보고 |
 | `plan/handover-scenario-design.md` | 핸드오버 시나리오 설계(3주차 STEP 2): 프로파일, 시나리오 H1~H4, 프로그램·sweep 구조, 세미나로 넘기는 것 |
@@ -42,6 +43,7 @@
 | `fix_compare.py` | 버그 수정 전후의 sweep 폴더 2개를 비교(종료 유형, 완료 시간, 앱 수신량) |
 | `plot_before_after.py` | sweep 폴더 2개를 한 장으로 비교(시나리오별 완료 횟수와 완료 시간)와 표 |
 | `fix_steps.py`, `fix_steps.json` | 버그를 하나씩 고쳐 가며 돌린 결과 폴더에 단계별 README(문제, 코드 전후, 결과), 비교 그림, 전체 요약(`README.md`, `steps.png`)을 만듦 |
+| `fix_metrics.py` | 수정이 직접 바꾸는 값(RTT 수정이면 SRTT, 타이머 수정이면 타이머가 꺼진 시간 등)의 전후 비교. `python3 fix_metrics.py <이슈> <수정 전 폴더> <수정 후 폴더> -o cause.png`. `fix_steps.py`가 단계마다 부른다 |
 | `ratio_check.py` | FixedRatio sweep의 목표·실제 비율 표와 그림 |
 | `netsim_packets.py` | NetSimulyzer JSON에 패킷 비행 표시를 덧붙이는 후처리 |
 | `run_sweep.py`, `scenarios.json` | 시나리오 × 스케줄러 × seed sweep 실행기와 시나리오·그룹 정의 |
