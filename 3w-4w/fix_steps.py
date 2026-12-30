@@ -119,7 +119,7 @@ def step_readme(step, prev, a, b, folder, cause=()):
         if ch:
             out += ["", "완료 여부가 바뀐 실행", ""] + ch
     out += ["", "- 종료 유형: %s" % ends(b), "- 조건: 스케줄러 7종, 프로파일 2개, seed %s, %d회" % (
-        ", ".join(str(s) for s in sorted(b["seed"].unique())), len(b)), "- 시뮬레이션: `raw/<실행>/netsim_pkts.json`(NetSimulyzer), `anim.xml`(NetAnim)"]
+        ", ".join(str(s) for s in sorted(b["seed"].unique())), len(b)), "- 시뮬레이션: `raw/<실행>/netsim_pkts.json`(NetSimulyzer)"]
     (folder / "README.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
 

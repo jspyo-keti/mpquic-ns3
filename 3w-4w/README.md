@@ -123,7 +123,7 @@ python3 run_sweep.py --scenarios wifi5g_ho_fade --schedulers MinRTT --seeds 1 --
 - `--anim=anim.xml` (`--animStart`, `--animStop`, 앱 시각): NetAnim. `--animMeta=1`이면 패킷마다 QUIC `PathID`·프레임 종류가 글자로 들어간다(파일이 크므로 구간을 짧게).
 - `--netsim=out.json` (`--netsimInterval`): NetSimulyzer(모듈 v1.0.12). 3D 화면에 병목 링크 선(경로 색, 단절 중 회색), 그래프로 경로별 처리량·경로/링크별 MP_ACK·서버에 도착한 MP_ACK, 링크 이벤트 로그. 라우터 송신을 간격마다 하나씩 골라 `netsim-tx.csv`에 쓴다(화면에는 그리지 않음). Windows용 뷰어(https://github.com/usnistgov/NetSimulyzer/releases)에서 연다.
 - 패킷이 날아가는 모습: `python3 netsim_packets.py out.json --events events.csv --summary summary.csv -o out_pkts.json`(같은 폴더의 `netsim-tx.csv`를 읽음)으로 후처리한 JSON을 연다(데이터=경로 색, ACK=같은 경로의 연한 색(P0 연한 파랑, P1 연한 빨강), 단절 중 잃은 패킷: 데이터=검정, ACK 방향=연한 검정, 시간은 늘린 값. 경로를 닫으면 그 경로의 점은 실제 도착 시각에 맞춰 사라진다).
-- sweep에서는 `run_sweep.py --viz`를 붙이면 실행마다 `netsim.json`, `netsim_pkts.json`(패킷 비행 포함), `netsim-tx.csv`, `anim.xml`(앱 시각 `hoStart`-0.5 ~ `hoStart`+`hoDur`+1.5 s)을 `raw/<실행>/`에 같이 보관한다. 결과 폴더 이름 끝에 `+viz`가 붙는다. `--viz` 없이 돌린 폴더에는 이어서 쓸 수 없다. 예: `python3 run_sweep.py --group w3-check --seeds 1 --viz`.
+- sweep에서는 `run_sweep.py --viz`를 붙이면 실행마다 `netsim.json`, `netsim_pkts.json`(패킷 비행 포함), `netsim-tx.csv`를 `raw/<실행>/`에 같이 보관한다. NetAnim용 `anim.xml`은 만들지 않는다(필요하면 프로그램을 `--anim=anim.xml`로 직접 실행). 결과 폴더 이름 끝에 `+viz`가 붙는다. `--viz` 없이 돌린 폴더에는 이어서 쓸 수 없다. 예: `python3 run_sweep.py --group w3-check --seeds 1 --viz`.
 - 시각화는 결과에 영향을 주지 않는다. 다만 일부 조건은 시각화와 상관없이 같은 seed로도 결과가 조금 달라진다(`docs/handover-code-check-bug.md` 12번). 자세한 내용은 `CHANGES.md`.
 
 ### ns-3 로그 (`ns-log.txt`)
